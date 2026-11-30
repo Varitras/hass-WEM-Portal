@@ -203,6 +203,28 @@ def test_the_run_cannot_be_failed_by_the_duration_budget(monkeypatch):
     )
 
 
+def test_the_run_cannot_be_failed_by_the_check_after_the_last_test(monkeypatch):
+    """The other check in conftest that turns a green run red.
+
+    After the last test it imports every module of the integration. A
+    mutation that breaks the import of a module the selected tests never
+    load would then come back as exit 1 - "caught", although no selected
+    test failed and the import error was written where the crash detection
+    does not read.
+    """
+    seen = {}
+
+    def record(argv, **_kwargs):
+        seen["argv"] = argv
+        return _Result(0, "3 passed")
+
+    monkeypatch.setattr(mutate.subprocess, "run", record)
+
+    mutate.run_tests("something")
+
+    assert "--no-end-of-run-check" in seen["argv"]
+
+
 def test_the_file_is_restored_even_when_the_run_explodes(tmp_path, monkeypatch):
     """A harness that leaves mutated source behind would poison every later
     run - and the next commit."""

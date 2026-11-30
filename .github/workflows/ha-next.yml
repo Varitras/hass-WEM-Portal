@@ -1,0 +1,130 @@
+name: Next Home Assistant
+
+# CI tests the Home Assistant releases the integration promises. This takes
+# the newest release on PyPI, beta included -- while a beta is out, one
+# release ahead -- so whatever it removes or newly reports as deprecated turns
+# up while there is time to change it. Weekly and by hand, and on a pull
+# request that changes the check or what it installs. Red here means that
+# release, not this branch: a warning, not a merge gate. In a public
+# repository GitHub disables a schedule after 60 days without activity;
+# re-enable it in the Actions tab.
+on:
+  schedule:
+    # A minute of its own, so the weekly runs of several repositories do not
+    # queue together.
+    - cron: "35 4 * * 1"
+  workflow_dispatch:
+  # Every workflow here runs on a push to master and on pull requests only
+  # (tests/test_ci_matrix.py); both limited to the files that decide what
+  # this run checks and installs.
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/ha-next.yml
+      - .github/scripts/import_check.py
+      - tests/__init__.py
+      - tests/conftest.py
+      - tests/deprecations.py
+      - tests/ha_helpers.py
+      - pytest.ini
+      - requirements_test.txt
+      - requirements_runtime.txt
+      - custom_components/wemportal/manifest.json
+  pull_request:
+    paths:
+      - .github/workflows/ha-next.yml
+      - .github/scripts/import_check.py
+      - tests/__init__.py
+      - tests/conftest.py
+      - tests/deprecations.py
+      - tests/ha_helpers.py
+      - pytest.ini
+      - requirements_test.txt
+      - requirements_runtime.txt
+      - custom_components/wemportal/manifest.json
+
+permissions:
+  contents: read
+
+jobs:
+  next:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      # The newest release, betas included, and whether the test plugin is
+      # out for it: it carries the version of the Home Assistant it pins.
+      # Without it only the import check can run.
+      - name: Find the newest Home Assistant and its test harness
+        id: versions
+        shell: python
+        run: |
+          import json, os, re, urllib.request
+
+          def pypi(name):
+              with urllib.request.urlopen(
+                  f"https://pypi.org/pypi/{name}/json", timeout=30
+              ) as answer:
+                  return json.load(answer)
+
+          def order(version):
+              year, month, patch, beta = re.fullmatch(
+                  r"(\d+)\.(\d+)\.(\d+)(?:b(\d+))?", version
+              ).groups()
+              final = beta is None
+              return int(year), int(month), int(patch), final, int(beta or 0)
+
+          def available(name):
+              return {
+                  version
+                  for version, files in pypi(name)["releases"].items()
+                  if re.fullmatch(r"\d+\.\d+\.\d+(b\d+)?", version)
+                  and files
+                  and not all(file["yanked"] for file in files)
+              }
+
+          newest = max(available("homeassistant"), key=order)
+          harness = newest in available("pytest-homeassistant")
+          final = "b" not in newest
+          print(f"Home Assistant {newest}; test plugin for it: {harness}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"homeassistant={newest}\n")
+              output.write(f"harness={str(harness).lower()}\nfinal={str(final).lower()}\n")
+      - name: Install it
+        env:
+          HOMEASSISTANT: ${{ steps.versions.outputs.homeassistant }}
+          HARNESS: ${{ steps.versions.outputs.harness }}
+        # requirements_test.txt names the test plugin unpinned; the version
+        # given beside it decides which one pip installs.
+        run: |
+          if [[ "$HARNESS" == true ]]; then
+            # Named with its version: pip does not pick a beta by itself.
+            pip install -r requirements_test.txt "pytest-homeassistant==$HOMEASSISTANT"
+          else
+            # The integration's own requirements; tests/test_requirements.py
+            # keeps this file equal to the manifest's list.
+            pip install "homeassistant==$HOMEASSISTANT" -r requirements_runtime.txt
+          fi
+      - name: Import every module
+        run: python .github/scripts/import_check.py
+      - name: Run the tests
+        if: steps.versions.outputs.harness == 'true'
+        # -m "" also runs the end-to-end tests pytest.ini leaves out by default.
+        run: python -m pytest tests/ -q -m ""
+      - name: Say what did not run
+        if: steps.versions.outputs.harness != 'true'
+        env:
+          HOMEASSISTANT: ${{ steps.versions.outputs.homeassistant }}
+          FINAL: ${{ steps.versions.outputs.final }}
+        # Red for a final release: a test plugin that stopped coming would
+        # otherwise leave this run green on an ever older Home Assistant.
+        run: |
+          message="No test plugin for Home Assistant $HOMEASSISTANT: only the import check ran"
+          if [[ "$FINAL" == true ]]; then
+            echo "::error::$message"
+            exit 1
+          fi
+          echo "::notice::$message"

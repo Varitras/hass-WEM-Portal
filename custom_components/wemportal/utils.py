@@ -1,7 +1,7 @@
 """Utility functions for WEM Portal."""
 
 from collections.abc import Iterable, Mapping
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 import logging
 import math
 import re
@@ -146,6 +146,13 @@ def short_device_ids(device_ids: Iterable[str] | None) -> list[str] | None:
     return [short_device_id(device_id) for device_id in device_ids]
 
 
+class _OptionalDeviceFields(TypedDict, total=False):
+    """The DeviceInfo fields build_device_info sets only when it has them."""
+
+    sw_version: str
+    via_device_id: str
+
+
 def build_device_info(
     entry_id: str,
     device_id: str,
@@ -153,7 +160,7 @@ def build_device_info(
     model: str | None = None,
     hub_device_id: str | None = None,
 ) -> DeviceInfo:
-    """Build the DeviceInfo dict for a WEM Portal sub-device.
+    """Build the DeviceInfo for a WEM Portal sub-device.
 
     Every entity platform (date, number, select, sensor, switch) exposes the same
     per-device identity - a child device keyed by "<entry_id>:<device_id>"
@@ -165,19 +172,21 @@ def build_device_info(
     creates the hub - an entity property cannot look it up. Without one there
     is nothing to link by, so there is no link.
     """
-    # Built by its constructor: a dict up to 2026.10, a dataclass from 2026.11,
-    # where a plain dict is still taken but no longer what the type allows.
-    info = DeviceInfo(
+    # Built in one constructor call: a dict up to 2026.10, a dataclass from
+    # 2026.11, and from 2026.12 Home Assistant reports setting a field by key.
+    # A field left out stays unset, which is not the same as None.
+    optional: _OptionalDeviceFields = {}
+    if sw_version:
+        optional["sw_version"] = sw_version
+    if hub_device_id is not None:
+        optional["via_device_id"] = hub_device_id
+    return DeviceInfo(
         identifiers={device_identifier(entry_id, device_id)},
         name=str(device_id),
         manufacturer="Weishaupt",
         model=model or DEFAULT_DEVICE_MODEL,
+        **optional,
     )
-    if sw_version:
-        info["sw_version"] = sw_version
-    if hub_device_id is not None:
-        info["via_device_id"] = hub_device_id
-    return info
 
 
 def schedule_fetch_still_feeds(row: object) -> bool:

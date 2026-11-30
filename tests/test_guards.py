@@ -34,6 +34,7 @@ GUARD_FILES = {
     "test_budgets.py": "no module or function grows past its frozen budget",
     "test_ci_matrix.py": "the CI matrix tests the Home Assistant releases it claims to",
     "test_comment_narration.py": "no comment merely restates the code it sits on",
+    "test_deprecations.py": "a deprecation Home Assistant reports against the integration fails the test, and the check still recognises Home Assistant's real reports",
     "test_diagnostics_register.py": "every config field in the diagnostics dump carries a redaction decision, tied to TO_REDACT",
     "test_durations.py": "no test quietly starts taking minutes",
     "test_entity_base.py": "every entity class overriding a lifecycle hook takes an entity id rename in place",

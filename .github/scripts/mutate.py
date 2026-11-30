@@ -201,6 +201,11 @@ def run_tests(
                 # question only.
                 "--slow-test-seconds",
                 "inf",
+                # The same for the deprecation check after the last test: it
+                # imports every module, and a mutated one that no selected
+                # test loads would fail the run there - "caught" with every
+                # selected test green.
+                "--no-end-of-run-check",
                 "-k",
                 selector,
             ],

@@ -13,6 +13,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
   keeps its read-failure count and repair issue. Home Assistant ends the old
   remove-and-add way in 2027.11.
 
+### Fixed
+
+- On Home Assistant 2026.12 or newer, the log no longer warns that the
+  integration sets device details in a way that stops working in 2027.12.
+
 ## [1.16.0b2] – 2026-11-23
 
 A second beta of 1.16.0. The room setpoints of a heating circuit share one

@@ -4586,8 +4586,30 @@ def test_device_model_comes_from_the_reported_device_type():
     assert device_model(api, "5678") == "Combi boiler"
     # Unknown or unreported type -> generic name via build_device_info.
     assert device_model(api, "9999") is None
-    assert build_device_info("e1", "9999", model=None)["model"] == "WEM Portal"
-    assert build_device_info("e1", "1234", model="Heat pump")["model"] == "Heat pump"
+    assert build_device_info("e1", "9999", model=None) == _device_info(
+        "9999", model="WEM Portal"
+    )
+    assert build_device_info("e1", "1234", model="Heat pump") == _device_info(
+        "1234", model="Heat pump"
+    )
+
+
+def _device_info(device_id, **fields):
+    """The device info build_device_info should return for entry e1.
+
+    Compared whole, never read by key: Home Assistant 2026.12 turns
+    DeviceInfo from a dict into a dataclass and reports every key access.
+    """
+    from homeassistant.helpers.device_registry import DeviceInfo
+
+    from custom_components.wemportal.utils import device_identifier
+
+    return DeviceInfo(
+        identifiers={device_identifier("e1", device_id)},
+        name=device_id,
+        manufacturer="Weishaupt",
+        **{"model": "WEM Portal", **fields},
+    )
 
 
 def test_the_hub_link_is_the_registry_id_and_never_the_deprecated_tuple():
@@ -4597,11 +4619,35 @@ def test_the_hub_link_is_the_registry_id_and_never_the_deprecated_tuple():
 
     info = build_device_info("e1", "1234", hub_device_id="hub-registry-id")
 
-    assert info["via_device_id"] == "hub-registry-id"
-    assert "via_device" not in info
+    assert info == _device_info("1234", via_device_id="hub-registry-id")
 
     # Without a hub id there is nothing to link by.
-    assert "via_device_id" not in build_device_info("e1", "1234")
+    assert build_device_info("e1", "1234") == _device_info("1234")
+
+
+def test_the_device_info_is_built_whole_and_not_set_key_by_key(monkeypatch):
+    """Home Assistant 2026.12 reports setting a DeviceInfo field by key, and
+    stops taking it in 2027.12: every entity of the integration logged it.
+    Built by one constructor call, it is the same on every release - a dict
+    up to 2026.10, a dataclass after.
+
+    The stand-in refuses item assignment on every release, so this does not
+    wait for the release that reports it.
+    """
+    from types import MappingProxyType
+
+    from custom_components.wemportal import utils
+
+    monkeypatch.setattr(
+        utils, "DeviceInfo", lambda **fields: MappingProxyType(dict(fields))
+    )
+
+    info = utils.build_device_info(
+        "e1", "1234", sw_version="1.2", hub_device_id="hub-registry-id"
+    )
+
+    assert info["sw_version"] == "1.2"
+    assert info["via_device_id"] == "hub-registry-id"
 
 
 def test_device_type_is_recorded_but_kept_out_of_the_entity_data():
