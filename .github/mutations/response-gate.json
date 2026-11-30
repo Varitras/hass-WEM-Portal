@@ -918,18 +918,60 @@
     "tests": "scan_accepts_one_gate_after_two_branches or every_request_passes_through_the_gate"
   },
   {
-    "label": "tripwire: watching the wrong channel must be noticed",
-    "path": "tests/test_e2e.py",
-    "old": "        if record.levelno < logging.WARNING:\n            continue",
-    "new": "        if True:\n            continue",
-    "tests": "tripwire_watches_the_channel_the_report_arrives_on"
+    "label": "deprecation check: missing Home Assistant's report wording must be noticed",
+    "path": "tests/deprecations.py",
+    "old": "    if _REPORT.match(message):\n        return True",
+    "new": "    if False:\n        return True",
+    "tests": "recognises_home_assistants_reports"
   },
   {
-    "label": "tripwire: firing on any line that names an API must be noticed",
-    "path": "tests/test_e2e.py",
-    "old": "        if not announces:\n            continue",
-    "new": "        if False:\n            continue",
-    "tests": "tripwire_watches_the_channel_the_report_arrives_on"
+    "label": "deprecation check: a renamed key read by another module counted as ours must be noticed",
+    "path": "tests/deprecations.py",
+    "old": "    return bool(_RENAMED.match(message)) and _within(record.name, _OWN_LOGGER)",
+    "new": "    return bool(_RENAMED.match(message))",
+    "tests": "lets_other_reports_pass"
+  },
+  {
+    "label": "deprecation check: a silenced Home Assistant logger must be noticed",
+    "path": "tests/deprecations.py",
+    "old": "    assert not deaf, (",
+    "new": "    assert True or deaf, (",
+    "tests": "notices_when_it_cannot_hear"
+  },
+  {
+    "label": "deprecation check: a report during a test must fail it",
+    "path": "tests/conftest.py",
+    "old": "    yield\n    REPORTS.check(\"during this test\")",
+    "new": "    yield\n    REPORTS.take()",
+    "tests": "suite_fails_on_reports_where_they_happen"
+  },
+  {
+    "label": "deprecation check: a module that does not import must fail the run",
+    "path": "tests/conftest.py",
+    "old": "            problems.append(f\"importing the integration failed: {error!r}\")",
+    "new": "            pass",
+    "tests": "module_that_does_not_import_fails_a_passing_run"
+  },
+  {
+    "label": "deprecation check: the import check must fail on a report",
+    "path": ".github/scripts/import_check.py",
+    "old": "    return 1 if reported else 0",
+    "new": "    return 0",
+    "tests": "import_check_fails_on_a_report"
+  },
+  {
+    "label": "deprecation check: a DeprecationWarning from the integration must fail",
+    "path": "pytest.ini",
+    "old": "    error::DeprecationWarning:custom_components\\.wemportal\n",
+    "new": "",
+    "tests": "deprecation_warning_in_the_integration_fails"
+  },
+  {
+    "label": "mutation run: the check after the last test must not decide a case",
+    "path": ".github/scripts/mutate.py",
+    "old": "                \"--no-end-of-run-check\",\n",
+    "new": "",
+    "tests": "cannot_be_failed_by_the_check_after_the_last_test"
   },
   {
     "label": "hub link: dropping the link by registry id must be noticed",
@@ -3125,8 +3167,8 @@
   {
     "label": "durations: a run over the budget must come back red",
     "path": "tests/conftest.py",
-    "old": "    session.exitstatus = pytest.ExitCode.TESTS_FAILED",
-    "new": "",
+    "old": "    )\n    session.exitstatus = pytest.ExitCode.TESTS_FAILED",
+    "new": "    )",
     "tests": "the_budget_is_wired_into_the_session"
   },
   {
