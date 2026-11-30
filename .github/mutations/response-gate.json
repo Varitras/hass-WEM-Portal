@@ -974,9 +974,23 @@
     "tests": "cannot_be_failed_by_the_check_after_the_last_test"
   },
   {
+    "label": "device info: the optional fields left out of the constructor must be noticed",
+    "path": "custom_components/wemportal/utils.py",
+    "old": "        **optional,\n",
+    "new": "",
+    "tests": "device_info_is_built_whole_and_not_set_key_by_key"
+  },
+  {
+    "label": "device info: dropping the software version must be noticed",
+    "path": "custom_components/wemportal/utils.py",
+    "old": "        optional[\"sw_version\"] = sw_version",
+    "new": "        pass",
+    "tests": "device_info_is_built_whole_and_not_set_key_by_key"
+  },
+  {
     "label": "hub link: dropping the link by registry id must be noticed",
     "path": "custom_components/wemportal/utils.py",
-    "old": "        info[\"via_device_id\"] = hub_device_id",
+    "old": "        optional[\"via_device_id\"] = hub_device_id",
     "new": "        pass",
     "tests": "child_devices_link_to_the_hub_by_registry_id or hub_link_is_the_registry_id_and_never_the_deprecated_tuple"
   },
