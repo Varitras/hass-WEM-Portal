@@ -10,13 +10,16 @@ import subprocess
 import sys
 import warnings
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 from homeassistant.helpers import deprecation
 from homeassistant.helpers.deprecation import (
+    DeprecatedConstant,
+    check_if_deprecated_constant,
     deprecated_function,
     deprecated_hass_argument,
     deprecated_substitute,
@@ -63,14 +66,52 @@ Entity().new_name()
 """
 
 
+@pytest.fixture(autouse=True)
+def _no_real_import_from_a_hook_under_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    """
+    Fail a test that lets a hook under test import the integration for real.
+
+    The first import of a module with a deprecated constant reports it, and a
+    test that then takes REPORTS throws away the report the run itself
+    should fail on: a run of this file alone stayed green over one.
+    """
+    imported: list[str] = []
+    for module in (conftest, import_check):
+        monkeypatch.setattr(
+            module,
+            "import_every_module",
+            lambda name=module.__name__: imported.append(name),
+        )
+    yield
+    assert not imported, (
+        f"{imported} imported the integration for real; patch import_every_module"
+    )
+
+
 def _call_from(file_name: str, source: str, **names: object) -> None:
     """Run source as if it were a line of that file."""
     code = compile(source, file_name, "exec", dont_inherit=True)
     exec(code, names)  # noqa: S102 -- the frame Home Assistant attributes reports by
 
 
+def _module_with_a_deprecated_constant() -> ModuleType:
+    """A module that deprecates OLD_NAME the way Home Assistant's own do."""
+    module = ModuleType("homeassistant.deprecation_test")
+    module_globals = vars(module)
+    module_globals["_DEPRECATED_OLD_NAME"] = DeprecatedConstant(
+        "old", "NEW_NAME", "2099.1"
+    )
+    module_globals["__getattr__"] = partial(
+        check_if_deprecated_constant, module_globals=module_globals
+    )
+    return module
+
+
 def _helpers(hass: HomeAssistant) -> dict[str, object]:
     return {
+        "old_api": _module_with_a_deprecated_constant(),
         "replaced": deprecated_function("its replacement")(lambda: None),
         "takes_no_hass": deprecated_hass_argument()(lambda: None),
         "report_usage": report_usage,
@@ -104,6 +145,11 @@ REPORT_PROBES = {
         ELSEWHERE_FILE,
         "replaced()",
         "The deprecated function",
+    ),
+    "deprecated constant, from the integration": (
+        CALLER_FILE,
+        "old_api.OLD_NAME",
+        "The deprecated constant OLD_NAME",
     ),
     "hass argument, from no integration": (
         ELSEWHERE_FILE,
@@ -404,9 +450,12 @@ def test_the_suite_fails_on_reports_where_they_happen(
     ],
 )
 def test_a_report_after_the_last_test_keeps_a_more_telling_exit_status(
-    before: pytest.ExitCode, after: pytest.ExitCode
+    before: pytest.ExitCode,
+    after: pytest.ExitCode,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """check.sh and the mutation run read the exit status."""
+    monkeypatch.setattr(conftest, "import_every_module", lambda: None)
     _a_report()
     session = SimpleNamespace(exitstatus=before)
     conftest.fail_on_reports_after_the_last_test(session)  # type: ignore[arg-type]

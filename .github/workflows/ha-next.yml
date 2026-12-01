@@ -14,9 +14,16 @@ on:
     # queue together.
     - cron: "35 4 * * 1"
   workflow_dispatch:
-  # Every workflow here runs on a push to master and on pull requests only
-  # (tests/test_ci_matrix.py); both limited to the files that decide what
-  # this run checks and installs.
+    inputs:
+      prove_red:
+        # The proof that this run can fail, without pushing a commit made
+        # red on purpose: the run plants a report of its own.
+        description: Plant a deprecation report; the run must end red
+        type: boolean
+        default: false
+  # A push counts on master only, as in every workflow here
+  # (tests/test_ci_matrix.py); both triggers are limited to the files that
+  # decide what this run checks and installs.
   push:
     branches: [master]
     paths:
@@ -27,7 +34,6 @@ on:
       - tests/deprecations.py
       - tests/ha_helpers.py
       - pytest.ini
-      - requirements_test.txt
       - requirements_runtime.txt
       - custom_components/wemportal/manifest.json
   pull_request:
@@ -39,7 +45,6 @@ on:
       - tests/deprecations.py
       - tests/ha_helpers.py
       - pytest.ini
-      - requirements_test.txt
       - requirements_runtime.txt
       - custom_components/wemportal/manifest.json
 
@@ -93,21 +98,46 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"homeassistant={newest}\n")
               output.write(f"harness={str(harness).lower()}\nfinal={str(final).lower()}\n")
+      # The planted report is caught by the tests, which need the test plugin.
+      # Without it the run would end green, or red for the missing plugin -
+      # neither proves anything.
+      - name: Refuse a proof that cannot run
+        if: inputs.prove_red && steps.versions.outputs.harness != 'true'
+        env:
+          HOMEASSISTANT: ${{ steps.versions.outputs.homeassistant }}
+        run: |
+          echo "::error::No test plugin for Home Assistant $HOMEASSISTANT yet: prove_red needs one"
+          exit 1
       - name: Install it
         env:
           HOMEASSISTANT: ${{ steps.versions.outputs.homeassistant }}
           HARNESS: ${{ steps.versions.outputs.harness }}
-        # requirements_test.txt names the test plugin unpinned; the version
-        # given beside it decides which one pip installs.
+        # What the test job in test.yaml installs, with this release's test
+        # plugin in place of the one that job resolves.
         run: |
+          python -m pip install --upgrade pip
           if [[ "$HARNESS" == true ]]; then
             # Named with its version: pip does not pick a beta by itself.
-            pip install -r requirements_test.txt "pytest-homeassistant==$HOMEASSISTANT"
+            pip install "pytest-homeassistant==$HOMEASSISTANT" pytest-timeout -r requirements_runtime.txt
           else
             # The integration's own requirements; tests/test_requirements.py
             # keeps this file equal to the manifest's list.
             pip install "homeassistant==$HOMEASSISTANT" -r requirements_runtime.txt
           fi
+      - name: Plant a deprecation report
+        if: inputs.prove_red
+        # Worded as tests/deprecations.py expects Home Assistant to word it.
+        run: |
+          domain=$(jq -r .domain custom_components/wemportal/manifest.json)
+          cat > tests/test_planted_report.py <<EOF
+          import logging
+
+
+          def test_planted_report():
+              logging.getLogger("homeassistant.helpers.frame").warning(
+                  "Detected that custom integration '$domain' uses a planted call"
+              )
+          EOF
       - name: Import every module
         run: python .github/scripts/import_check.py
       - name: Run the tests
