@@ -3,4 +3,4 @@
 # matrix can pair them with a specific test plugin release (which pins the
 # Home Assistant release) without duplicating them.
 curl_cffi>=0.15.0
-lxml>=4.9.0
+lxml>=6.1.0

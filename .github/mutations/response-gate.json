@@ -3622,8 +3622,8 @@
   {
     "label": "ci: the type check falling back to the unpinned requirements",
     "path": ".github/workflows/test.yaml",
-    "old": "          pip install \"$PLUGIN_SPEC\" -r requirements_runtime.txt\n          pip install \"mypy==2.3.0\"",
-    "new": "          pip install -r requirements_test.txt\n          pip install \"mypy==2.3.0\"",
+    "old": "          pip install \"$PLUGIN_SPEC\" -r requirements_runtime.txt\n          pip install \"mypy==2.4.1\"",
+    "new": "          pip install -r requirements_test.txt\n          pip install \"mypy==2.4.1\"",
     "tests": "type_check_runs_the_same_home_assistant_as_the_current_job"
   },
   {
@@ -6971,5 +6971,12 @@
     "old": "    def async_entity_id_changed(self, old_entity_id: str) -> None:",
     "new": "    def _no_rename_hook(self, old_entity_id: str) -> None:",
     "tests": "lifecycle_override_takes_a_rename_in_place"
+  },
+  {
+    "label": "follow-up tests: counting before the background read finished must be noticed",
+    "path": "tests/test_heavy_follow_up.py",
+    "old": "        await hass.async_block_till_done(wait_background_tasks=True)",
+    "new": "        await hass.async_block_till_done()",
+    "tests": "follow_up_whose_read_takes_a_moment_is_still_waited_for"
   }
 ]

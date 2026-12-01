@@ -15,7 +15,7 @@
   ],
   "requirements": [
     "curl_cffi>=0.15.0",
-    "lxml>=4.9.0"
+    "lxml>=6.1.0"
   ],
   "version": "1.16.0b2"
 }

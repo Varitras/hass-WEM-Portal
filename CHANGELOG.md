@@ -18,6 +18,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - On Home Assistant 2026.12 or newer, the log no longer warns that the
   integration sets device details in a way that stops working in 2027.12.
 
+### Security
+
+- The integration now requires lxml 6.1.0 or newer, the library it reads
+  the portal's web pages with. Older versions have known security flaws.
+
 ## [1.16.0b2] – 2026-11-23
 
 A second beta of 1.16.0. The room setpoints of a heating circuit share one

@@ -7,6 +7,7 @@ after, one kind per follow-up: the rule that spreads the hourly traffic holds
 here too.
 """
 
+import threading
 import time
 from datetime import timedelta
 
@@ -107,7 +108,9 @@ async def _a_follow_up_later(hass, steps=1):
             dt_util.utcnow()
             + timedelta(seconds=step * (HEAVY_FOLLOW_UP_DELAY_SECONDS + 1)),
         )
-        await hass.async_block_till_done()
+        # The follow-up is a background task, which is not waited for unless
+        # asked.
+        await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_two_kinds_waiting_follow_one_after_the_other(hass, monkeypatch):
@@ -118,6 +121,33 @@ async def test_two_kinds_waiting_follow_one_after_the_other(hass, monkeypatch):
     await _a_follow_up_later(hass, 3)
 
     assert len(cycles) == 3, "one follow-up per kind, and none after them"
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+# Long enough that the follow-up's read is still in its worker thread when
+# nothing waits for it; time.sleep is replaced for the whole suite.
+SLOW_READ_SECONDS = 0.3
+
+
+async def test_a_follow_up_whose_read_takes_a_moment_is_still_waited_for(
+    hass, monkeypatch
+):
+    """The follow-up runs as a background task, which async_block_till_done
+    does not wait for by default. On a busy CI runner its read was still
+    running when the tests counted, and they failed now and then."""
+    cycles = _cycles_leaving(monkeypatch, ["statistics"])
+    quick_fetch = WemPortalApi.fetch_data
+
+    def slow_fetch(self, *args, **kwargs):
+        threading.Event().wait(SLOW_READ_SECONDS)
+        return quick_fetch(self, *args, **kwargs)
+
+    monkeypatch.setattr(WemPortalApi, "fetch_data", slow_fetch)
+    entry = await _setup(hass, _entry(hass))
+
+    await _a_follow_up_later(hass)
+
+    assert len(cycles) == 2, "the follow-up's read was not waited for"
     await hass.config_entries.async_unload(entry.entry_id)
 
 

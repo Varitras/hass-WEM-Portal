@@ -30,7 +30,7 @@ jobs:
       # a build nobody changed - which is exactly the drift ruff.toml exists
       # to stop, let back in through the other door.
       - name: Install Ruff
-        run: pip install "ruff==0.15.22"
+        run: pip install "ruff==0.17.6"
       - name: Lint
         run: ruff check .
       # The formatting only stays put if something checks it. It was applied
@@ -69,7 +69,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install "$PLUGIN_SPEC" -r requirements_runtime.txt
-          pip install "mypy==2.3.0"
+          pip install "mypy==2.4.1"
       - name: Type check
         run: mypy
 
@@ -148,7 +148,7 @@ jobs:
       # test runs, and ruff answers that. Same pin as the ruff job above.
       - name: Install ruff for the mutation plan's name check
         if: matrix.name == 'current HA'
-        run: pip install "ruff==0.15.22"
+        run: pip install "ruff==0.17.6"
       - name: Verify the tests actually catch a broken fix
         if: matrix.name == 'current HA'
         run: python .github/scripts/mutate.py .github/mutations/response-gate.json
