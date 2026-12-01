@@ -3622,8 +3622,8 @@
   {
     "label": "ci: the type check falling back to the unpinned requirements",
     "path": ".github/workflows/test.yaml",
-    "old": "          pip install \"$PLUGIN_SPEC\" -r requirements_runtime.txt\n          pip install \"mypy==2.3.0\"",
-    "new": "          pip install -r requirements_test.txt\n          pip install \"mypy==2.3.0\"",
+    "old": "          pip install \"$PLUGIN_SPEC\" -r requirements_runtime.txt\n          pip install \"mypy==2.4.1\"",
+    "new": "          pip install -r requirements_test.txt\n          pip install \"mypy==2.4.1\"",
     "tests": "type_check_runs_the_same_home_assistant_as_the_current_job"
   },
   {
