@@ -16,14 +16,14 @@ on:
   workflow_dispatch:
     inputs:
       prove_red:
-        # The pre-push gate runs the suite and refuses a commit made red on
-        # purpose, so the proof that this run can fail is planted here.
+        # The proof that this run can fail, without pushing a commit made
+        # red on purpose: the run plants a report of its own.
         description: Plant a deprecation report; the run must end red
         type: boolean
         default: false
-  # Every workflow here runs on a push to master and on pull requests only
-  # (tests/test_ci_matrix.py); both limited to the files that decide what
-  # this run checks and installs.
+  # A push counts on master only, as in every workflow here
+  # (tests/test_ci_matrix.py); both triggers are limited to the files that
+  # decide what this run checks and installs.
   push:
     branches: [master]
     paths:
@@ -98,6 +98,16 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"homeassistant={newest}\n")
               output.write(f"harness={str(harness).lower()}\nfinal={str(final).lower()}\n")
+      # The planted report is caught by the tests, which need the test plugin.
+      # Without it the run would end green, or red for the missing plugin -
+      # neither proves anything.
+      - name: Refuse a proof that cannot run
+        if: inputs.prove_red && steps.versions.outputs.harness != 'true'
+        env:
+          HOMEASSISTANT: ${{ steps.versions.outputs.homeassistant }}
+        run: |
+          echo "::error::No test plugin for Home Assistant $HOMEASSISTANT yet: prove_red needs one"
+          exit 1
       - name: Install it
         env:
           HOMEASSISTANT: ${{ steps.versions.outputs.homeassistant }}
