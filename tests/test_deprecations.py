@@ -63,6 +63,30 @@ Entity().new_name()
 """
 
 
+@pytest.fixture(autouse=True)
+def _no_real_import_from_a_hook_under_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    """
+    Fail a test that lets a hook under test import the integration for real.
+
+    The first import of a module with a deprecated constant reports it, and a
+    test that then takes REPORTS throws away the report the run itself
+    should fail on: a run of this file alone stayed green over one.
+    """
+    imported: list[str] = []
+    for module in (conftest, import_check):
+        monkeypatch.setattr(
+            module,
+            "import_every_module",
+            lambda name=module.__name__: imported.append(name),
+        )
+    yield
+    assert not imported, (
+        f"{imported} imported the integration for real; patch import_every_module"
+    )
+
+
 def _call_from(file_name: str, source: str, **names: object) -> None:
     """Run source as if it were a line of that file."""
     code = compile(source, file_name, "exec", dont_inherit=True)
@@ -404,9 +428,12 @@ def test_the_suite_fails_on_reports_where_they_happen(
     ],
 )
 def test_a_report_after_the_last_test_keeps_a_more_telling_exit_status(
-    before: pytest.ExitCode, after: pytest.ExitCode
+    before: pytest.ExitCode,
+    after: pytest.ExitCode,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """check.sh and the mutation run read the exit status."""
+    monkeypatch.setattr(conftest, "import_every_module", lambda: None)
     _a_report()
     session = SimpleNamespace(exitstatus=before)
     conftest.fail_on_reports_after_the_last_test(session)  # type: ignore[arg-type]
