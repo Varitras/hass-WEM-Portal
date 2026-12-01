@@ -14,6 +14,13 @@ on:
     # queue together.
     - cron: "35 4 * * 1"
   workflow_dispatch:
+    inputs:
+      prove_red:
+        # The pre-push gate runs the suite and refuses a commit made red on
+        # purpose, so the proof that this run can fail is planted here.
+        description: Plant a deprecation report; the run must end red
+        type: boolean
+        default: false
   # Every workflow here runs on a push to master and on pull requests only
   # (tests/test_ci_matrix.py); both limited to the files that decide what
   # this run checks and installs.
@@ -27,7 +34,6 @@ on:
       - tests/deprecations.py
       - tests/ha_helpers.py
       - pytest.ini
-      - requirements_test.txt
       - requirements_runtime.txt
       - custom_components/wemportal/manifest.json
   pull_request:
@@ -39,7 +45,6 @@ on:
       - tests/deprecations.py
       - tests/ha_helpers.py
       - pytest.ini
-      - requirements_test.txt
       - requirements_runtime.txt
       - custom_components/wemportal/manifest.json
 
@@ -97,17 +102,32 @@ jobs:
         env:
           HOMEASSISTANT: ${{ steps.versions.outputs.homeassistant }}
           HARNESS: ${{ steps.versions.outputs.harness }}
-        # requirements_test.txt names the test plugin unpinned; the version
-        # given beside it decides which one pip installs.
+        # What the test job in test.yaml installs, with this release's test
+        # plugin in place of the one that job resolves.
         run: |
+          python -m pip install --upgrade pip
           if [[ "$HARNESS" == true ]]; then
             # Named with its version: pip does not pick a beta by itself.
-            pip install -r requirements_test.txt "pytest-homeassistant==$HOMEASSISTANT"
+            pip install "pytest-homeassistant==$HOMEASSISTANT" pytest-timeout -r requirements_runtime.txt
           else
             # The integration's own requirements; tests/test_requirements.py
             # keeps this file equal to the manifest's list.
             pip install "homeassistant==$HOMEASSISTANT" -r requirements_runtime.txt
           fi
+      - name: Plant a deprecation report
+        if: inputs.prove_red
+        # Worded as tests/deprecations.py expects Home Assistant to word it.
+        run: |
+          domain=$(jq -r .domain custom_components/wemportal/manifest.json)
+          cat > tests/test_planted_report.py <<EOF
+          import logging
+
+
+          def test_planted_report():
+              logging.getLogger("homeassistant.helpers.frame").warning(
+                  "Detected that custom integration '$domain' uses a planted call"
+              )
+          EOF
       - name: Import every module
         run: python .github/scripts/import_check.py
       - name: Run the tests
