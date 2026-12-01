@@ -4597,8 +4597,8 @@ def test_device_model_comes_from_the_reported_device_type():
 def _device_info(device_id, **fields):
     """The device info build_device_info should return for entry e1.
 
-    Compared whole, never read by key: Home Assistant 2026.12 turns
-    DeviceInfo from a dict into a dataclass and reports every key access.
+    Compared whole, never read by key: DeviceInfo is a dataclass from
+    Home Assistant 2026.11, and from 2026.12 every key access is reported.
     """
     from homeassistant.helpers.device_registry import DeviceInfo
 
