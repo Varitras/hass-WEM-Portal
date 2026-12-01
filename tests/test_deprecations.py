@@ -10,13 +10,16 @@ import subprocess
 import sys
 import warnings
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 from homeassistant.helpers import deprecation
 from homeassistant.helpers.deprecation import (
+    DeprecatedConstant,
+    check_if_deprecated_constant,
     deprecated_function,
     deprecated_hass_argument,
     deprecated_substitute,
@@ -93,8 +96,22 @@ def _call_from(file_name: str, source: str, **names: object) -> None:
     exec(code, names)  # noqa: S102 -- the frame Home Assistant attributes reports by
 
 
+def _module_with_a_deprecated_constant() -> ModuleType:
+    """A module that deprecates OLD_NAME the way Home Assistant's own do."""
+    module = ModuleType("homeassistant.deprecation_test")
+    module_globals = vars(module)
+    module_globals["_DEPRECATED_OLD_NAME"] = DeprecatedConstant(
+        "old", "NEW_NAME", "2099.1"
+    )
+    module_globals["__getattr__"] = partial(
+        check_if_deprecated_constant, module_globals=module_globals
+    )
+    return module
+
+
 def _helpers(hass: HomeAssistant) -> dict[str, object]:
     return {
+        "old_api": _module_with_a_deprecated_constant(),
         "replaced": deprecated_function("its replacement")(lambda: None),
         "takes_no_hass": deprecated_hass_argument()(lambda: None),
         "report_usage": report_usage,
@@ -128,6 +145,11 @@ REPORT_PROBES = {
         ELSEWHERE_FILE,
         "replaced()",
         "The deprecated function",
+    ),
+    "deprecated constant, from the integration": (
+        CALLER_FILE,
+        "old_api.OLD_NAME",
+        "The deprecated constant OLD_NAME",
     ),
     "hass argument, from no integration": (
         ELSEWHERE_FILE,
