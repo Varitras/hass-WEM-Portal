@@ -6,6 +6,25 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.16.0] – 2026-12-02
+
+The stable release of the 1.16.0 line: everything from the prereleases
+1.16.0b1 and 1.16.0b2, plus the changes below. Home Assistant 2026.9.0 or
+newer is required.
+
+**Worth knowing before updating:**
+
+- In the `api` and `both` modes, weekly programmes and statistics follow a
+  few minutes after each start instead of holding it up. Until then a
+  programme sensor shows only its programmed windows.
+- Writing a room setpoint (reduced, normal, comfort) reads the other two
+  first and takes a few seconds longer. A value that would reach or cross
+  its neighbour is refused, so an automation or scene that moves several of
+  them has to keep the order at every step.
+
+The 1.16.0b1 and 1.16.0b2 sections below carry the full, itemised list of
+every change since 1.15.0.
+
 ### Changed
 
 - Renaming an entity id on Home Assistant 2026.11 or newer keeps the entity
