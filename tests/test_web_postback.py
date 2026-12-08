@@ -34,13 +34,15 @@ def test_a_character_counted_twice_by_the_portal_does_not_shift_the_form_state()
 def test_a_character_counted_twice_by_the_portal_does_not_shift_the_values():
     answer = (
         EMOJI_PANEL
-        + _segment("updatePanel", VALUES_PANEL, "<div>values</div>")
+        + _segment(
+            "updatePanel", VALUES_PANEL, '<div class="rpbSimpleData">values</div>'
+        )
         + _segment("dataItemJson", TIMER, "[false,1000]")
     )
 
     poll = read_timer_poll(answer)
 
-    assert poll.values == "<div>values</div>"
+    assert poll.values == '<div class="rpbSimpleData">values</div>'
     assert poll.done
 
 

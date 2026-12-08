@@ -28,6 +28,22 @@ EXPERT_ASYNCPOST_FIELD: Final = "__ASYNCPOST"
 # in the capture, i.e. tied to the page/session, not the specific postback).
 EXPERT_PAGE_TSM_FIELD: Final = "ctl00$RSMeControlNetPage"
 
+EXPERT_PAGE_TSM_ID_FIELD: Final = "ctl00_RSMeControlNetPage_TSM"
+
+EXPERT_PAGE_TSM_VALUE: Final = (
+    ";;Telerik.Web.UI, Version=2020.1.114.45, Culture=neutral, "
+    "PublicKeyToken=121fae78165ba3d4:en-US:40a36146-6362-49db-b4b5-"
+    "57ab81f34dac:16e4e7cd:33715776:f7645509:24ee1bba:6d43f6d9:e330518b:"
+    "2003d0b8:c128760b:88144a7a:1e771326:c8618e41:1a73651d:333f8d94;"
+    "System.Web.Extensions, Version=4.0.0.0, Culture=neutral, "
+    "PublicKeyToken=31bf3856ad364e35:en-US:64455737-15dd-482f-b336-"
+    "7074c5c53f91:76254418;Telerik.Web.UI, Version=2020.1.114.45, "
+    "Culture=neutral, PublicKeyToken=121fae78165ba3d4:en-US:40a36146-6362-"
+    "49db-b4b5-57ab81f34dac:f46195d3:854aa0a7:b2e06756:92fe8ea0:fa31b949:"
+    "4877f69a:607498fe:4cacbc31:2a8622d7:19620875:874f8ea2:490a9d4e:"
+    "bd8f85e4:c172ae1e:9cdfc6e7:e4f8f289:ed16cbdc;"
+)
+
 # ScriptManager panel prefix per event target - the value sent is always
 # "ctl00$ctl00$<panel>|<event_target>" (confirmed via HAR for both targets).
 EXPERT_PAGE_TSM_PANEL_BY_TARGET: Final = {
@@ -63,6 +79,7 @@ TIMER_POLL_FIELDS: Final = {
     "__EVENTTARGET": EXPERT_TIMER_TARGET,
     "__EVENTARGUMENT": "",
     EXPERT_ASYNCPOST_FIELD: "true",
+    EXPERT_PAGE_TSM_ID_FIELD: EXPERT_PAGE_TSM_VALUE,
     EXPERT_PAGE_TSM_FIELD: (
         f"{EXPERT_PAGE_TSM_PANEL_BY_TARGET[EXPERT_TIMER_TARGET]}|{EXPERT_TIMER_TARGET}"
     ),
@@ -79,6 +96,9 @@ HIDDEN_FIELD_MARKER: Final = f"|{HIDDEN_FIELD_SEGMENT}|"
 VALUES_PANEL_ID: Final = "ctl00_ctl00_rdMain_C_controlExtension_ContentWithoutGridPanel"
 TIMER_CLIENT_ID: Final = "ctl00_DeviceContextControl1_timerUpdateData"
 TIMER_STOPPED_PREFIX: Final = "[false"
+# The class of the panels the values sit in. A redraw without them - a
+# placeholder, an error panel - is not the values.
+DATA_PANEL_CLASS: Final = "rpbSimpleData"
 
 # The segments an answer carries instead of the page when the session ran
 # out (a redirect, to the login) or the server failed.
@@ -94,7 +114,7 @@ class TimerPoll(NamedTuple):
 
     # The form state for the next poll.
     form: dict[str, str]
-    # The values panel, "" if the answer did not redraw it.
+    # The values panel, "" if the answer did not redraw it with values.
     values: str
     # The portal says its refresh is done.
     done: bool
@@ -150,11 +170,18 @@ def read_timer_poll(content: str) -> TimerPoll:
             for kind, identifier, segment in segments
             if kind == HIDDEN_FIELD_SEGMENT
         },
-        values=by_id.get(VALUES_PANEL_ID, ""),
+        values=_with_data_panels(by_id.get(VALUES_PANEL_ID, "")),
         done=by_id.get(TIMER_CLIENT_ID, "").startswith(TIMER_STOPPED_PREFIX),
         redirected=REDIRECT_SEGMENT in kinds,
         failed=ERROR_SEGMENT in kinds,
     )
+
+
+def _with_data_panels(panel: str) -> str:
+    """The redrawn values panel, or "" if it carries no data panels."""
+    if DATA_PANEL_CLASS not in panel:
+        return ""
+    return panel
 
 
 def hidden_fields(content: str) -> dict[str, str]:

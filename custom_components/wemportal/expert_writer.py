@@ -44,7 +44,9 @@ from .utils import failure_is_new, failure_is_over, parse_portal_number
 from .web_postback import (
     EXPERT_ASYNCPOST_FIELD,
     EXPERT_PAGE_TSM_FIELD,
+    EXPERT_PAGE_TSM_ID_FIELD,
     EXPERT_PAGE_TSM_PANEL_BY_TARGET,
+    EXPERT_PAGE_TSM_VALUE,
     EXPERT_TIMER_TARGET,
     HIDDEN_FIELD_MARKER,
     WEB_ACCEPT_LANGUAGE,
@@ -132,22 +134,6 @@ EXPERT_MODULE_ICONMENU_STATE_TEMPLATE: Final = (
 # the menu index can differ on other installations/module layouts.
 EXPERT_MODULE_MENU_TARGET: Final = (
     "ctl00$rdMain$C$controlExtension$iconMenu$rmMenuLayer"
-)
-
-EXPERT_PAGE_TSM_ID_FIELD: Final = "ctl00_RSMeControlNetPage_TSM"
-
-EXPERT_PAGE_TSM_VALUE: Final = (
-    ";;Telerik.Web.UI, Version=2020.1.114.45, Culture=neutral, "
-    "PublicKeyToken=121fae78165ba3d4:en-US:40a36146-6362-49db-b4b5-"
-    "57ab81f34dac:16e4e7cd:33715776:f7645509:24ee1bba:6d43f6d9:e330518b:"
-    "2003d0b8:c128760b:88144a7a:1e771326:c8618e41:1a73651d:333f8d94;"
-    "System.Web.Extensions, Version=4.0.0.0, Culture=neutral, "
-    "PublicKeyToken=31bf3856ad364e35:en-US:64455737-15dd-482f-b336-"
-    "7074c5c53f91:76254418;Telerik.Web.UI, Version=2020.1.114.45, "
-    "Culture=neutral, PublicKeyToken=121fae78165ba3d4:en-US:40a36146-6362-"
-    "49db-b4b5-57ab81f34dac:f46195d3:854aa0a7:b2e06756:92fe8ea0:fa31b949:"
-    "4877f69a:607498fe:4cacbc31:2a8622d7:19620875:874f8ea2:490a9d4e:"
-    "bd8f85e4:c172ae1e:9cdfc6e7:e4f8f289:ed16cbdc;"
 )
 
 EXPERT_RAM_MASTER_RADAJAX_ID: Final = "ctl00_RAMMasterPage"

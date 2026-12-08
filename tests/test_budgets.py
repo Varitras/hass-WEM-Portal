@@ -34,7 +34,7 @@ PACKAGE = (
 # history.
 LINE_LIMIT = 900
 
-# The two that are over, frozen at what they weigh today. wemportalapi
+# The ones that are over, frozen at what they weigh today. wemportalapi
 # and expert_writer are the remaining god modules - wemportalapi lost the
 # transport and the statistics path in the rebuild and should keep
 # shrinking; expert_writer is a Telerik form protocol written out longhand,
@@ -126,9 +126,13 @@ LINE_BUDGETS = {
     # And by 27 for refusing a word two options answer to, and for keeping
     # a number off the word lookup.
     # And by 14 for saying a failing expert read once per id and reason.
-    # Down to 1874 when the async postback protocol moved to web_postback.py,
+    # Down to 1860 when the async postback protocol moved to web_postback.py,
     # which the scraper shares.
-    "expert_writer.py": 1874,
+    "expert_writer.py": 1860,
+    # Over the limit by 16 for reading the expert page once the portal has
+    # refreshed it: the polls, their own timeout and the check that the cycle
+    # has time for one. How an answer reads lives in web_postback.py.
+    "scraper.py": 916,
 }
 
 # SonarSource's own default. Above it, a function is one somebody has to

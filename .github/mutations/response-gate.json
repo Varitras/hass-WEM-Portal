@@ -2285,8 +2285,8 @@
   {
     "label": "scrape: a request allowed its full timeout past the deadline",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "        return min(SCRAPER_REQUEST_TIMEOUT_SECONDS, remaining)",
-    "new": "        return SCRAPER_REQUEST_TIMEOUT_SECONDS",
+    "old": "        return min(ceiling, remaining)",
+    "new": "        return ceiling",
     "tests": "a_scrape_request_may_not_outlast_what_is_left_of_the_budget"
   },
   {
@@ -7132,5 +7132,40 @@
     "old": "                # The session ran out; the page read so far still stands.\n                self.cookie = {}\n",
     "new": "                pass\n",
     "tests": "redirect_ends_the_polling_and_the_session"
+  },
+  {
+    "label": "scraper: a poll started without the time for it",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if not self._time_for_a_poll():\n                return latest\n",
+    "new": "",
+    "tests": "no_poll_is_started_without_the_time_for_it"
+  },
+  {
+    "label": "scraper: a poll allowed the scrape's full timeout",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "                timeout=self._request_timeout(EXPERT_REFRESH_POLL_TIMEOUT_SECONDS),",
+    "new": "                timeout=self._request_timeout(),",
+    "tests": "waits_no_longer_than_a_poll_needs"
+  },
+  {
+    "label": "scraper: polls sent back to back",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            time.sleep(EXPERT_REFRESH_POLL_SECONDS)\n",
+    "new": "",
+    "tests": "polls_are_two_seconds_apart"
+  },
+  {
+    "label": "postback: a redrawn panel without values taken as the values",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "    if DATA_PANEL_CLASS not in panel:\n        return \"\"\n",
+    "new": "",
+    "tests": "redrawn_panel_without_values_keeps"
+  },
+  {
+    "label": "postback: a timer poll without the page's script version",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "    EXPERT_PAGE_TSM_ID_FIELD: EXPERT_PAGE_TSM_VALUE,\n",
+    "new": "",
+    "tests": "poll_is_sent_the_way_the_page_sends_it"
   }
 ]

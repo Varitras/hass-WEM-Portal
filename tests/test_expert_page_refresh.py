@@ -79,14 +79,16 @@ class _Portal:
         self._polls = list(polls)
         self.cookies = {}
         self.timer_posts = []
+        self.timeouts = []
 
     def get(self, *_args, **_kwargs):
         return _Answer(_expert_page("1.0"))
 
-    def post(self, _url, data=None, headers=None, **_kwargs):
+    def post(self, _url, data=None, headers=None, timeout=None, **_kwargs):
         if data.get("__EVENTTARGET") != "ctl00$DeviceContextControl1$timerUpdateData":
             return _Answer(_expert_page("1.0"))
         self.timer_posts.append((dict(data), dict(headers or {})))
+        self.timeouts.append(timeout)
         answer = self._polls.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -153,6 +155,9 @@ def test_a_poll_is_sent_the_way_the_page_sends_it():
         "ctl00$DeviceContextControl1$timerUpdateData"
     )
     assert headers["X-MicrosoftAjax"] == "Delta=true"
+    # The page's script version, which the browser sends with every postback
+    # once its scripts are loaded; the page itself renders the field empty.
+    assert data["ctl00_RSMeControlNetPage_TSM"].startswith(";;Telerik.Web.UI")
 
 
 def test_polling_stops_after_six_polls_with_the_last_values():
@@ -205,20 +210,49 @@ def test_a_refusal_during_polling_is_not_swallowed():
         scraper._load_expert_page()
 
 
-def test_a_poll_cycle_that_runs_out_of_time_stops_before_the_next_poll():
-    """A spent cycle ends the scrape the way it does at every other request:
-    the coordinator keeps the readings it has and the warm session."""
-    from custom_components.wemportal.exceptions import PollDeadlineExceeded
+def test_no_poll_is_started_without_the_time_for_it():
+    """On a slow portal the polls could spend the rest of the cycle, and the
+    deadline would then discard the complete page read before them."""
+    scraper = _scraper([_Answer(_delta("2.0"))], budget=lambda: 11.0)
 
-    remaining = iter([30.0, 30.0, 30.0, 0.0])
+    assert _outside_temperature(scraper) == 1.0
+    assert scraper.session.timer_posts == []
+
+
+def test_a_poll_waits_no_longer_than_a_poll_needs():
+    """Answers took well under a second; the scrape's 30 s would let six
+    slow polls take three minutes."""
+    scraper = _scraper([_Answer(_delta("2.0", finished=True))])
+
+    _outside_temperature(scraper)
+
+    assert scraper.session.timeouts == [10]
+
+
+def test_polls_are_two_seconds_apart(monkeypatch):
+    """As the page itself polls; back to back they would only add load."""
+    import custom_components.wemportal.scraper as scraper_module
+
+    pauses = []
+    monkeypatch.setattr(scraper_module.time, "sleep", pauses.append)
+    scraper = _scraper([_Answer(_delta("2.0")), _Answer(_delta("3.0", finished=True))])
+
+    _outside_temperature(scraper)
+
+    assert pauses == [2, 2]
+
+
+def test_a_redrawn_panel_without_values_keeps_the_last_ones():
+    """A placeholder or an error panel in the values' place is not the page."""
     scraper = _scraper(
-        [_Answer(_delta("2.0")), _Answer(_delta("3.0"))],
-        budget=lambda: next(remaining),
+        [
+            _Answer(_delta("2.0")),
+            _Answer(_segment("updatePanel", VALUES_PANEL, "<div>Loading</div>")),
+            _Answer(_delta(None, finished=True)),
+        ]
     )
 
-    with pytest.raises(PollDeadlineExceeded):
-        scraper._load_expert_page()
-    assert len(scraper.session.timer_posts) == 1
+    assert _outside_temperature(scraper) == 2.0
 
 
 def test_a_poll_that_times_out_on_the_rest_of_the_cycle_is_the_deadline():
@@ -226,7 +260,8 @@ def test_a_poll_that_times_out_on_the_rest_of_the_cycle_is_the_deadline():
     it is the cycle stopping itself, not a lost request."""
     from custom_components.wemportal.exceptions import PollDeadlineExceeded
 
-    remaining = iter([30.0, 30.0, 5.0, 0.0])
+    # Enough for a poll when it starts, nothing left when it has timed out.
+    remaining = iter([30.0, 30.0, 13.0, 1.0, 0.0])
     scraper = _scraper([TimeoutError("no answer")], budget=lambda: next(remaining))
 
     with pytest.raises(PollDeadlineExceeded):
