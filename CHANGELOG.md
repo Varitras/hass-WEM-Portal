@@ -6,6 +6,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.17.0b1] – 2026-12-08
+
+A first beta of 1.17.0. Values read from the web page are no longer behind
+the device, at the price of more requests per scrape, and a new option sets
+how often the energy statistics are read.
+
 ### Added
 
 - A new option sets how often the energy statistics are read
