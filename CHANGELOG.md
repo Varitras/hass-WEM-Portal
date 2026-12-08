@@ -10,15 +10,17 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 - A new option sets how often the energy statistics are read
   (`statistics_interval`, in seconds, `api` and `both` modes). It stays
-  hourly unless changed. A shorter interval gives a finer energy curve and
-  costs several requests per device each time.
+  hourly unless changed. A shorter interval lets the day's totals follow the
+  portal more closely and costs several requests per device each time.
 
 ### Fixed
 
 - In the `web` and `both` modes, values read from the web page could lag
   behind the device: the page was read before the portal had fetched the
-  current values. A scrape now waits until the portal has them, which adds
-  a few seconds and a few requests to each scrape.
+  current values. A scrape now waits until the portal has them. That adds
+  up to six requests and a few seconds to each scrape - four requests on a
+  tested installation - so a scrape now costs several times the requests it
+  did. Check `scan_interval` against the portal's limit.
 
 ## [1.16.0] – 2026-12-02
 

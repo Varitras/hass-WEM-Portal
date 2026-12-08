@@ -96,7 +96,7 @@ class AccountState:
         return self.refused_web_logins == 1
 
     # NOT here either, and that is a decision rather than an oversight: the
-    # two hourly gates on statistics and schedules. They were moved here and
+    # two gates on statistics and schedules. They were moved here and
     # moved back out. A reload builds a new api with no readings - it gets
     # the module cache and the scraper id, never the data - so a gate that
     # survived it held back the very fetch that would have refilled the
@@ -155,8 +155,9 @@ class HeavyFetchTurns:
     """Which burst of requests a poll cycle has already spent.
 
     The daily parameter re-read, the weekly programmes and the statistics
-    each cost a burst, and their guards - hourly, daily - line up and then
-    stay lined up, so every hour's extra traffic left inside one minute. One
+    each cost a burst, and their guards - hourly or as chosen, daily - line up
+    and then stay lined up, so every hour's extra traffic left inside one
+    minute. One
     kind per cycle; the others stay due and take the next.
 
     The kinds turned away queue up, oldest first, and only the head of the

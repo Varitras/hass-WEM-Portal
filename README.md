@@ -138,8 +138,8 @@ integration re-reads it about once an hour.
 
 Each statistics group - consumption, heat output - is an energy sensor
 holding the current day's total (state class `total`, starting again at
-midnight), ready for the Energy Dashboard. They are fetched once an hour — that is the
-portal's own granularity, and asking more often only spends requests.
+midnight), ready for the Energy Dashboard. They are read once an hour, or as often
+as `statistics_interval` says; each read is several requests per device.
 
 ---
 
@@ -265,7 +265,8 @@ The integration is built around that:
 - Repeated failures back off progressively instead of retrying at full speed.
 - A web scrape waits until the portal has fetched the device's current values:
   it asks every 2 seconds until the portal says they are there, at most six
-  times. That adds a few requests and a few seconds to each scrape.
+  times (four on a tested installation). With the two requests for the page
+  itself, a scrape is up to eight requests, ten with a fresh login.
 - Parameter lists are discovered once and re-read daily, not every cycle.
 - Weekly programmes refresh hourly, statistics hourly unless
   `statistics_interval` says otherwise. After a start both

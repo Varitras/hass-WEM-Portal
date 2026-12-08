@@ -43,6 +43,9 @@ from custom_components.wemportal.const import (
     CONF_STATISTICS_INTERVAL,
     DOMAIN,
     MAX_INTERVAL_SECONDS,
+    MIN_EXPERT_POLL_INTERVAL_MINUTES,
+    MIN_SCAN_INTERVAL_API_SECONDS,
+    MIN_SCAN_INTERVAL_SECONDS,
     PLATFORMS,
 )
 from custom_components.wemportal.exceptions import (
@@ -2914,6 +2917,26 @@ async def test_an_interval_too_large_for_a_timer_still_loads(hass, key, kept):
 
     assert entry.state is ConfigEntryState.LOADED, entry.state
     assert entry.options[key] == kept, "the form kept a value that is not used"
+
+
+@pytest.mark.parametrize(
+    ("key", "floor"),
+    [
+        (CONF_SCAN_INTERVAL, MIN_SCAN_INTERVAL_SECONDS),
+        (CONF_SCAN_INTERVAL_API, MIN_SCAN_INTERVAL_API_SECONDS),
+        (CONF_STATISTICS_INTERVAL, MIN_SCAN_INTERVAL_API_SECONDS),
+        (CONF_EXPERT_POLL_INTERVAL, MIN_EXPERT_POLL_INTERVAL_MINUTES),
+    ],
+)
+async def test_an_interval_below_its_floor_is_saved_as_the_floor(hass, key, floor):
+    """A stray "1" would poll the portal continuously; the form raises it."""
+    entry = await _setup(
+        hass, _entry(hass, {CONF_EXPERT_WRITE: True, CONF_EXPERT_AUTO_POLL: True})
+    )
+
+    await _submit_options(hass, entry, {key: 1})
+
+    assert entry.options[key] == floor
 
 
 async def test_a_slot_name_is_stored_stripped(hass):

@@ -7167,5 +7167,12 @@
     "old": "    EXPERT_PAGE_TSM_ID_FIELD: EXPERT_PAGE_TSM_VALUE,\n",
     "new": "",
     "tests": "poll_is_sent_the_way_the_page_sends_it"
+  },
+  {
+    "label": "form: the statistics interval keeps a value below the floor",
+    "path": "custom_components/wemportal/options_flow.py",
+    "old": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n                        min=MIN_SCAN_INTERVAL_API_SECONDS,\n",
+    "new": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n",
+    "tests": "below_its_floor_is_saved_as_the_floor"
   }
 ]
