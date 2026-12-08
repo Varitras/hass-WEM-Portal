@@ -55,6 +55,7 @@ WEB_LOGGED_IN_MARKER: Final = "ctl00_btnLogout"
 WEB_LOGIN_FORM_MARKER: Final = "ctl00$content$tbxPassword"
 # Both classify the answer to a web login: a session, a refusal, or neither.
 CONF_SCAN_INTERVAL_API: Final = "api_scan_interval"
+CONF_STATISTICS_INTERVAL: Final = "statistics_interval"
 CONF_LANGUAGE: Final = "language"
 CONF_MODE: Final = "mode"
 DEFAULT_MODE: Final = "api"
@@ -68,6 +69,10 @@ DATA_GATHERING_ERROR: Final = (
 
 DEFAULT_CONF_SCAN_INTERVAL_API_VALUE: Final = 300
 DEFAULT_CONF_SCAN_INTERVAL_VALUE: Final = 1800
+# Energy statistics are daily totals, so hourly was enough for the counters -
+# not for a curve that should follow the day. Kept as the default so nobody's
+# request count changes unasked. Read in API cycles, so the API floor holds.
+DEFAULT_CONF_STATISTICS_INTERVAL_VALUE: Final = 3600
 # Lower bounds enforced (clamped, like the expert poll interval) on the two
 # scan intervals in the options flow. Both fields are plain positive-int
 # seconds, so without a floor a stray tiny value (e.g. "1") would poll the
@@ -78,7 +83,7 @@ MIN_SCAN_INTERVAL_SECONDS: Final = 60  # web scraping interval floor
 # (matching the web floor) - the actual recommendation lives in the
 # options form, so a deliberate choice is not overridden.
 MIN_SCAN_INTERVAL_API_SECONDS: Final = 60  # mobile-API interval floor
-# And a ceiling for all three intervals. Far above any useful one, and far
+# And a ceiling for all the intervals. Far above any useful one, and far
 # below what Home Assistant's timer can schedule: a fifteen-digit number
 # passed the form and failed the setup it triggered.
 MAX_INTERVAL_SECONDS: Final = 7 * 24 * 3600

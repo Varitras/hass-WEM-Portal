@@ -44,9 +44,11 @@ from .const import (
     CONF_LANGUAGE,
     CONF_MODE,
     CONF_SCAN_INTERVAL_API,
+    CONF_STATISTICS_INTERVAL,
     DEFAULT_CONF_LANGUAGE_VALUE,
     DEFAULT_CONF_SCAN_INTERVAL_API_VALUE,
     DEFAULT_CONF_SCAN_INTERVAL_VALUE,
+    DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,
     DEFAULT_EXPERT_POLL_INTERVAL_MINUTES,
     DEFAULT_MODE,
     EXPERT_SLOT_COUNT,
@@ -398,6 +400,19 @@ class WemportalOptionsFlow(OptionsFlowWithReload):
                     CONF_SCAN_INTERVAL_API,
                     default=prefill(
                         CONF_SCAN_INTERVAL_API, DEFAULT_CONF_SCAN_INTERVAL_API_VALUE
+                    ),
+                ): vol.All(
+                    cv.positive_int,
+                    vol.Clamp(
+                        min=MIN_SCAN_INTERVAL_API_SECONDS,
+                        max=MAX_INTERVAL_SECONDS,
+                    ),
+                ),
+                vol.Optional(
+                    CONF_STATISTICS_INTERVAL,
+                    default=prefill(
+                        CONF_STATISTICS_INTERVAL,
+                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,
                     ),
                 ): vol.All(
                     cv.positive_int,

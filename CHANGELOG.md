@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A new option sets how often the energy statistics are read
+  (`statistics_interval`, in seconds, `api` and `both` modes). It stays
+  hourly unless changed. A shorter interval gives a finer energy curve and
+  costs several requests per device each time.
+
 ### Fixed
 
 - In the `web` and `both` modes, values read from the web page could lag

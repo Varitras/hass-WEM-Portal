@@ -31,6 +31,7 @@ REGISTER = {
     CONF_PASSWORD: "redacted",
     CONF_SCAN_INTERVAL: "readable: web poll interval in seconds",
     const.CONF_SCAN_INTERVAL_API: "readable: api poll interval in seconds",
+    const.CONF_STATISTICS_INTERVAL: "readable: statistics interval in seconds",
     const.CONF_LANGUAGE: "readable: UI language, en/de",
     const.CONF_MODE: "readable: poll mode, web/api/both",
     const.CONF_EXPERT_WRITE: "readable: feature flag, expert write on/off",

@@ -36,10 +36,6 @@ API_STATISTICS_READ_URL: Final = "https://www.wemportal.com/app/Statistics/Read"
 
 API_STATISTICS_REFRESH_URL: Final = "https://www.wemportal.com/app/Statistics/Refresh"
 
-# Energy statistics are daily aggregates - they don't need per-cycle
-# refreshes. This caps how often they're refreshed.
-STATISTICS_REFRESH_INTERVAL_SECONDS: Final = 3600  # 1 hour
-
 # How long to wait before retrying when a statistics cycle failed for EVERY
 # device. The rate-limit timestamp is deliberately set BEFORE the fetch (so a
 # persistently failing portal can never be hammered), which would otherwise
@@ -126,6 +122,8 @@ class WemPortalStatistics:
         # filter below treats as "no devices to ask yet".
         modules: dict[str, Any] | None
         language: str
+        # Seconds between two reads, from the options.
+        statistics_interval: int
         # Optional, because "never fetched in this session" is a state the
         # gate below reads explicitly. Declared as a plain float, the one
         # thing this declaration exists to make visible was wrong.
@@ -415,13 +413,13 @@ class WemPortalStatistics:
             )
 
     def get_statistics(self, enabled_devices=None):
-        """Fetch historical statistics from the API, rate limited to once per hour.
+        """Fetch historical statistics from the API, at most once per interval.
 
         The timestamp is set BEFORE fetching, on purpose: it records the last
         ATTEMPT, so a portal that keeps failing (or is rate-limiting us) is
         never asked more than once per interval. The downside is that a single
-        failure would otherwise cost a full hour of statistics, so a cycle that
-        failed for every device shortens the wait to
+        failure would otherwise cost a full interval of statistics, so a cycle
+        that failed for every device shortens the wait to
         STATISTICS_RETRY_INTERVAL_SECONDS instead (see the end of this method).
 
         Monotonic, not wall clock: the stamp lives on the api instance, which
@@ -432,7 +430,7 @@ class WemPortalStatistics:
         now = time.monotonic()
         if (
             self.last_statistics_fetch is not None
-            and (now - self.last_statistics_fetch) < STATISTICS_REFRESH_INTERVAL_SECONDS
+            and (now - self.last_statistics_fetch) < self.statistics_interval
         ):
             return
         # Before the stamp: a turn given to another heavy fetch leaves the
@@ -497,13 +495,13 @@ class WemPortalStatistics:
             if attempted and not succeeded:
                 self.last_statistics_fetch = now - max(
                     0,
-                    STATISTICS_REFRESH_INTERVAL_SECONDS
-                    - STATISTICS_RETRY_INTERVAL_SECONDS,
+                    self.statistics_interval - STATISTICS_RETRY_INTERVAL_SECONDS,
                 )
                 _LOGGER.debug(
                     "Statistics failed for all %d device(s); retrying in ~%d min "
                     "instead of %d min.",
                     attempted,
-                    STATISTICS_RETRY_INTERVAL_SECONDS // 60,
-                    STATISTICS_REFRESH_INTERVAL_SECONDS // 60,
+                    min(STATISTICS_RETRY_INTERVAL_SECONDS, self.statistics_interval)
+                    // 60,
+                    self.statistics_interval // 60,
                 )

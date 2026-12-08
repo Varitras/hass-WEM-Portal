@@ -40,6 +40,7 @@ from custom_components.wemportal.const import (
     CONF_LANGUAGE,
     CONF_MODE,
     CONF_SCAN_INTERVAL_API,
+    CONF_STATISTICS_INTERVAL,
     DOMAIN,
     MAX_INTERVAL_SECONDS,
     PLATFORMS,
@@ -2897,6 +2898,7 @@ async def test_a_cleared_module_menu_index_is_actually_cleared(hass):
     [
         (CONF_SCAN_INTERVAL, MAX_INTERVAL_SECONDS),
         (CONF_SCAN_INTERVAL_API, MAX_INTERVAL_SECONDS),
+        (CONF_STATISTICS_INTERVAL, MAX_INTERVAL_SECONDS),
         (CONF_EXPERT_POLL_INTERVAL, MAX_INTERVAL_SECONDS // 60),
     ],
 )

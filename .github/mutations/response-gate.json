@@ -6765,8 +6765,8 @@
   {
     "label": "form: the api interval keeps a value above the ceiling",
     "path": "custom_components/wemportal/options_flow.py",
-    "old": "                        max=MAX_INTERVAL_SECONDS,\n",
-    "new": "",
+    "old": "                        max=MAX_INTERVAL_SECONDS,\n                    ),\n                ),\n                vol.Optional(\n                    CONF_STATISTICS_INTERVAL,\n",
+    "new": "                    ),\n                ),\n                vol.Optional(\n                    CONF_STATISTICS_INTERVAL,\n",
     "tests": "too_large_for_a_timer"
   },
   {
@@ -7062,5 +7062,33 @@
     "old": "        elif identifier == TIMER_CLIENT_ID:",
     "new": "        elif identifier == VALUES_PANEL_ID:",
     "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "form: the statistics interval keeps a value above the ceiling",
+    "path": "custom_components/wemportal/options_flow.py",
+    "old": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n                        min=MIN_SCAN_INTERVAL_API_SECONDS,\n                        max=MAX_INTERVAL_SECONDS,\n",
+    "new": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n                        min=MIN_SCAN_INTERVAL_API_SECONDS,\n",
+    "tests": "too_large_for_a_timer"
+  },
+  {
+    "label": "statistics: read at the fixed hour again instead of the chosen interval",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "            and (now - self.last_statistics_fetch) < self.statistics_interval\n",
+    "new": "            and (now - self.last_statistics_fetch) < 3600\n",
+    "tests": "read_again_once_the_chosen_interval_has_passed"
+  },
+  {
+    "label": "statistics: a stored interval below the floor used as it is",
+    "path": "custom_components/wemportal/wemportalapi.py",
+    "old": "            DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n            MIN_SCAN_INTERVAL_API_SECONDS,\n",
+    "new": "            DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n            1,\n",
+    "tests": "stored_interval_below_the_floor_is_raised"
+  },
+  {
+    "label": "statistics: a failure retried an hour minus the retry wait later, whatever the interval",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "                    self.statistics_interval - STATISTICS_RETRY_INTERVAL_SECONDS,\n",
+    "new": "                    3600 - STATISTICS_RETRY_INTERVAL_SECONDS,\n",
+    "tests": "failed_read_retries_no_later_than_the_chosen_interval"
   }
 ]

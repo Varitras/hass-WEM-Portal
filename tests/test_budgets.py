@@ -114,7 +114,9 @@ LINE_BUDGETS = {
     # neighbour: the check needs the write's lock, a read of its own and the
     # answer that read got, all of which live here. The rule itself is in
     # models.py.
-    "wemportalapi.py": 2349,
+    # And by 8 for reading the statistics interval from the options, held
+    # between the floor and ceiling every interval shares.
+    "wemportalapi.py": 2357,
     # Lowered from 2447: the expert number entity (the Home Assistant view
     # half) moved to expert_number.py, leaving the protocol client here.
     # And by 12 for keeping a reused session only once it reached the

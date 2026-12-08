@@ -73,6 +73,7 @@
         "data": {
           "scan_interval": "Web scraping interval",
           "api_scan_interval": "API polling interval",
+          "statistics_interval": "Energy statistics interval",
           "language": "Language of entity names",
           "mode": "Mode",
           "expert_write_enabled": "Expert write access via web",
@@ -106,6 +107,7 @@
         "data_description": {
           "scan_interval": "In seconds; used in web and both modes. Default 1800, maximum 604800 (one week), below 900 is not recommended. Every request counts against the portal's limit per IP address.",
           "api_scan_interval": "In seconds; used in api and both modes. Default 300, maximum 604800 (one week), below 180 is not recommended. Every request counts against the portal's limit per IP address.",
+          "statistics_interval": "In seconds; used in api and both modes, read together with the API polling. Default 3600 (hourly), maximum 604800 (one week). Each read is several requests per device, so a short interval adds up quickly against the portal's limit per IP address.",
           "language": "English (en) or German (de) for the names built from what the portal reports; Home Assistant's own language does not change them. The names the integration gives itself - the status sensors, an expert slot left unnamed - follow Home Assistant's language. Default: en.",
           "mode": "Where readings come from: api (the mobile app's interface, covers every device - right for most people), web (the expert web page) or both. Checked against the portal before it is saved. Default: api.",
           "expert_write_enabled": "Makes each filled parameter slot below a writable number entity and enables the set_expert_parameter action. Changes real settings on your heating system. Default: off.",
