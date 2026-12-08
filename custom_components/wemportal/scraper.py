@@ -1,7 +1,7 @@
 """Web scraping scraper for WEM Portal using curl_cffi."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Final
 import logging
 import time
 
@@ -39,6 +39,13 @@ from .utils import (
     unit_to_icon,
     unit_to_state_class,
 )
+from .web_postback import (
+    TIMER_POLL_FIELDS,
+    ajax_headers,
+    hidden_fields,
+    TimerPoll,
+    read_timer_poll,
+)
 from .web_protocol import (
     log_refusal,
     is_expert_view,
@@ -68,6 +75,16 @@ ROW_VALUE_XPATH = (
     './/td[contains(@class, "simpleDataValueCell") '
     'or contains(@class, "simpleDataValueEnumCell")]/span/text()'
 )
+
+# The expert page carries the portal's copy of the values; the device's
+# arrive over the next seconds through a timer the page runs, in waves: on one
+# installation with the 2nd and the 4th poll, and only the 4th said the
+# refresh was done. Six leave room for a slower one.
+EXPERT_REFRESH_POLLS: Final = 6
+EXPERT_REFRESH_POLL_SECONDS: Final = 2
+# Answers came within a second. The scrape's own timeout would let six slow
+# polls spend minutes of a cycle that already has the page.
+EXPERT_REFRESH_POLL_TIMEOUT_SECONDS: Final = 10
 
 
 def _panel_key(heading: str) -> str:
@@ -224,27 +241,30 @@ class WemPortalScraper:
                 key, panel, row_name, self._account_state.duplicate_rows_reported
             )
 
-    def _request_timeout(self) -> float:
+    def _request_timeout(
+        self, ceiling: float = SCRAPER_REQUEST_TIMEOUT_SECONDS
+    ) -> float:
         """How long the next request may take.
 
-        The scrape's own timeout, unless the poll cycle has less than that
-        left - then that, so a request cannot outlive the cycle it is part
-        of. Checked here rather than at the four call sites because a check
-        per site is a site to forget, which is how the deadline came to be
-        checked once for a sequence of up to six requests.
+        The scrape's own timeout, or the shorter `ceiling` a request asks
+        for, unless the poll cycle has less than that left - then that, so a
+        request cannot outlive the cycle it is part of. Checked here rather
+        than at each call site because a check per site is a site to forget,
+        which is how the deadline came to be checked once for a whole
+        sequence of requests.
         """
         if self._budget is None:
-            return SCRAPER_REQUEST_TIMEOUT_SECONDS
+            return ceiling
         remaining = self._budget()
         if remaining is None:
-            return SCRAPER_REQUEST_TIMEOUT_SECONDS
+            return ceiling
         if remaining <= 0:
             raise PollDeadlineExceeded(
                 "The poll cycle ran out of time mid-scrape and stopped before "
                 "its next request. Its partial readings are kept; the next "
                 "cycle continues from them."
             )
-        return min(SCRAPER_REQUEST_TIMEOUT_SECONDS, remaining)
+        return min(ceiling, remaining)
 
     def _transport_failure(
         self, exc: Exception, what: str
@@ -347,7 +367,8 @@ class WemPortalScraper:
             )
 
     def _load_expert_page(self) -> str | None:
-        """GET the main portal page and POST to select the 'Expert' tab.
+        """GET the main portal page, POST to select the 'Expert' tab, and wait
+        for the portal to refresh its values (see _settle_expert_page).
 
         This is the second half of the scraping flow (steps 3+4 of the
         original single-method implementation), factored out so it can be
@@ -355,13 +376,13 @@ class WemPortalScraper:
         below, instead of duplicating this logic in two places.
 
         Returns:
-            The HTML of the Expert page on success, or None if the current
-            session is not (or no longer) authenticated - e.g. because we
-            got redirected back to the login page, or the expected
-            ASP.NET form fields are missing from the response - or if the
-            answer is not the Fachmann level at all. None is
-            used (instead of raising) here because "session no longer
-            valid" is an expected, recoverable condition for the fast
+            The Expert page, or the values panel a later poll redrew, on
+            success. None if the current session is not (or no longer)
+            authenticated - e.g. because we got redirected back to the login
+            page, or the expected ASP.NET form fields are missing from the
+            response - or if the answer is not the Fachmann level at all.
+            None is used (instead of raising) here because "session no
+            longer valid" is an expected, recoverable condition for the fast
             path's caller, not necessarily a hard error.
         """
         # Classified like the login GET below, and for the sharper reason:
@@ -426,7 +447,88 @@ class WemPortalScraper:
         # for it, and the fresh login published that third as the page.
         if not is_expert_view(r_expert.text):
             return None
-        return r_expert.text
+        return self._settle_expert_page(r_expert.text)
+
+    def _settle_expert_page(self, page: str) -> str:
+        """The expert page with the values the device has now, or the
+        freshest the polls got (see EXPERT_REFRESH_POLLS)."""
+        fields = hidden_fields(page)
+        latest = page
+        for _ in range(EXPERT_REFRESH_POLLS):
+            if not self._time_for_a_poll():
+                return latest
+            time.sleep(EXPERT_REFRESH_POLL_SECONDS)
+            poll = self._poll_refresh(fields)
+            if poll is None:
+                return latest
+            fields.update(poll.form)
+            if self._has_readings(poll.values):
+                latest = poll.values
+            if poll.done:
+                return latest
+        _LOGGER.debug(
+            "The portal did not finish refreshing the expert page within %d "
+            "polls; reading the values it had by then.",
+            EXPERT_REFRESH_POLLS,
+        )
+        return latest
+
+    def _time_for_a_poll(self) -> bool:
+        """Whether the cycle has left what a poll can take, so the page in
+        hand is not lost to the deadline for the sake of a fresher one."""
+        remaining = self._budget() if self._budget is not None else None
+        needed = EXPERT_REFRESH_POLL_SECONDS + EXPERT_REFRESH_POLL_TIMEOUT_SECONDS
+        return remaining is None or remaining > needed
+
+    def _has_readings(self, candidate: str) -> bool:
+        """Whether a redrawn values panel holds rows the parser reads - a
+        placeholder, an error panel or an empty skeleton does not."""
+        return bool(candidate) and (
+            self.parse_expert_page(candidate, source="a refresh poll", required=False)
+            is not None
+        )
+
+    def _forget_session(self) -> None:
+        """A session that ran out mid-scrape: not to be tried again, neither
+        through this object nor through the cookies the parsed page hands back
+        to the api for the next scrape."""
+        self.cookie = {}
+        self.session.cookies.clear()
+
+    def _poll_refresh(self, fields: dict[str, str]) -> TimerPoll | None:
+        """One poll of the refresh timer, or None to stop polling.
+
+        The page read so far is a complete answer, so a lost request, an
+        error status or a session that ran out keep it. A refusal - the rate
+        limit speaking - and a spent cycle end the scrape as anywhere else.
+        """
+        try:
+            response = self.session.post(
+                WEB_MAIN_URL,
+                data={**fields, **TIMER_POLL_FIELDS},
+                headers=ajax_headers(WEB_MAIN_URL),
+                timeout=self._request_timeout(EXPERT_REFRESH_POLL_TIMEOUT_SECONDS),
+            )
+        except Exception as exc:  # noqa: BLE001
+            failure = self._transport_failure(exc, "refresh the expert page")
+            if isinstance(failure, PollDeadlineExceeded):
+                raise failure from exc
+            _LOGGER.debug("Stopped waiting for fresh expert values: %s", failure)
+            return None
+        try:
+            self._check_response(response, "refresh of the expert page")
+        except ServerError as exc:
+            _LOGGER.debug("Stopped waiting for fresh expert values: %s", exc)
+            return None
+        if is_login_page(response.url):
+            self._forget_session()
+            return None
+        poll = read_timer_poll(response.text)
+        if poll.redirected:
+            self._forget_session()
+        if poll.redirected or poll.failed:
+            return None
+        return poll
 
     def log_in(self) -> None:
         """Log in on this session, or raise saying why it did not work.

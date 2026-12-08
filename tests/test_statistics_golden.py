@@ -30,12 +30,12 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.wemportal.const import DEFAULT_CONF_STATISTICS_INTERVAL_VALUE
 from custom_components.wemportal.models import Reading
 from custom_components.wemportal.wemportalapi import WemPortalApi
 from custom_components.wemportal.statistics import (
     API_STATISTICS_READ_URL,
     API_STATISTICS_REFRESH_URL,
-    STATISTICS_REFRESH_INTERVAL_SECONDS,
     STATISTICS_RETRY_INTERVAL_SECONDS,
     WEM_INVALID_PARAMETER_STATUS,
 )
@@ -360,7 +360,7 @@ def test_a_routine_rejection_still_counts_the_device_as_succeeded():
     # retry interval.
     assert api.last_statistics_fetch >= before
     assert api.last_statistics_fetch > before - (
-        STATISTICS_REFRESH_INTERVAL_SECONDS - STATISTICS_RETRY_INTERVAL_SECONDS
+        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE - STATISTICS_RETRY_INTERVAL_SECONDS
     )
 
 

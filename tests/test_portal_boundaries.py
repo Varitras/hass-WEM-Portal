@@ -221,7 +221,6 @@ HTML_PARSE_BOUNDARIES = {
         "parse_parameter_list",
         "parse_module_list",
         "_full_login",
-        "_hidden_fields",
         "parse_parameter_form",
     },
     "scraper.py": {
@@ -230,6 +229,7 @@ HTML_PARSE_BOUNDARIES = {
         "_report_empty_page",
         "parse_expert_page",
     },
+    "web_postback.py": {"hidden_fields"},
     "web_protocol.py": {"maintenance_notice"},
 }
 

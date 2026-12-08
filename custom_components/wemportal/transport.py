@@ -295,7 +295,7 @@ class WemPortalTransport:
         never intended and no test would have caught them:
 
           * the statistics and circuit-times timestamps, which are portal
-            RATE LIMITS (an hour each). Every recovery let the next cycle
+            RATE LIMITS (an interval each). Every recovery let the next cycle
             refetch both immediately - on a portal that had just been failing.
           * the shared API lock. A poll running in a worker thread held the
             OLD lock while the new object handed out a fresh, unheld one, so

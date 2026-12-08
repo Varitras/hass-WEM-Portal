@@ -477,7 +477,7 @@ def migrate_unique_ids(
         has to reach are exactly the ones that are not there during setup: a
         device unreachable at that moment is skipped by get_parameters, the
         parameter re-discovery waits for the second cycle on purpose, and the
-        hourly statistics arrive minutes later. The entity-building half was
+        statistics arrive minutes later. The entity-building half was
         given a listener for those; this half was not, so a legacy reading
         that showed up late got a new entity under the current unique_id -
         with none of the history the old one carries, and nothing about the

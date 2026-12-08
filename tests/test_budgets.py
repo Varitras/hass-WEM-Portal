@@ -34,7 +34,7 @@ PACKAGE = (
 # history.
 LINE_LIMIT = 900
 
-# The two that are over, frozen at what they weigh today. wemportalapi
+# The ones that are over, frozen at what they weigh today. wemportalapi
 # and expert_writer are the remaining god modules - wemportalapi lost the
 # transport and the statistics path in the rebuild and should keep
 # shrinking; expert_writer is a Telerik form protocol written out longhand,
@@ -114,7 +114,9 @@ LINE_BUDGETS = {
     # neighbour: the check needs the write's lock, a read of its own and the
     # answer that read got, all of which live here. The rule itself is in
     # models.py.
-    "wemportalapi.py": 2349,
+    # And by 8 for reading the statistics interval from the options, held
+    # between the floor and ceiling every interval shares.
+    "wemportalapi.py": 2357,
     # Lowered from 2447: the expert number entity (the Home Assistant view
     # half) moved to expert_number.py, leaving the protocol client here.
     # And by 12 for keeping a reused session only once it reached the
@@ -124,7 +126,14 @@ LINE_BUDGETS = {
     # And by 27 for refusing a word two options answer to, and for keeping
     # a number off the word lookup.
     # And by 14 for saying a failing expert read once per id and reason.
-    "expert_writer.py": 1970,
+    # Down to 1860 when the async postback protocol moved to web_postback.py,
+    # which the scraper shares.
+    "expert_writer.py": 1860,
+    # Over the limit by 33 for reading the expert page once the portal has
+    # refreshed it: the polls, their own timeout, the check that the cycle
+    # has time for one, that a redraw holds readings, and forgetting a
+    # session that ran out. How an answer reads lives in web_postback.py.
+    "scraper.py": 933,
 }
 
 # SonarSource's own default. Above it, a function is one somebody has to

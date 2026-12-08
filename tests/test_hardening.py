@@ -465,7 +465,7 @@ def test_failed_statistics_cycle_retries_after_the_short_interval():
     assert len(calls) == 1
 
     waited = time.monotonic() - api.last_statistics_fetch
-    remaining = statistics.STATISTICS_REFRESH_INTERVAL_SECONDS - waited
+    remaining = api.statistics_interval - waited
 
     assert remaining <= statistics.STATISTICS_RETRY_INTERVAL_SECONDS + 5
     assert remaining > 0, "the rate limit must not be dropped entirely"
@@ -501,7 +501,7 @@ def test_the_statistics_guard_reads_the_clock_it_stamped():
     assert calls == [], "the hourly statistics guard was read on another clock"
 
 
-def test_statistics_are_fetched_on_the_first_cycle_after_a_reboot(monkeypatch):
+def test_statistics_are_fetched_on_the_first_cycle_after_a_reboot():
     """ "Never fetched" is not "fetched at zero".
 
     Zero on a monotonic clock is the moment the machine booted, so a zero
@@ -511,13 +511,9 @@ def test_statistics_are_fetched_on_the_first_cycle_after_a_reboot(monkeypatch):
     the current uptime is what makes that deterministic here instead of
     depending on how long the test machine happens to have been running.
     """
-    monkeypatch.setattr(
-        statistics,
-        "STATISTICS_REFRESH_INTERVAL_SECONDS",
-        time.monotonic() + 3600,
-    )
     calls = []
     api = _statistics_api(calls)
+    api.statistics_interval = time.monotonic() + 3600
 
     api.get_statistics(enabled_devices=["1234"])
 
@@ -628,9 +624,7 @@ def _statistics_api_with_groups(groups, read_answer):
 
 def _remaining_wait(api):
     """How long until statistics would be fetched again."""
-    return statistics.STATISTICS_REFRESH_INTERVAL_SECONDS - (
-        time.monotonic() - api.last_statistics_fetch
-    )
+    return api.statistics_interval - (time.monotonic() - api.last_statistics_fetch)
 
 
 def _invalid_group_error():
@@ -1574,9 +1568,9 @@ def test_a_postback_asks_the_portal_for_a_delta_not_a_whole_page():
     Telerik delta. Three call sites spelled the same six headers out; nothing
     checked any of them.
     """
-    from custom_components.wemportal import expert_writer
+    from custom_components.wemportal import web_postback
 
-    headers = expert_writer._ajax_headers("https://www.wemportal.com/Web/Main.aspx")
+    headers = web_postback.ajax_headers("https://www.wemportal.com/Web/Main.aspx")
 
     assert headers["X-MicrosoftAjax"] == "Delta=true"
     assert headers["X-Requested-With"] == "XMLHttpRequest"
@@ -7111,6 +7105,7 @@ PRESERVED_FIELDS = frozenset(
         "update_interval",
         "scan_interval",
         "scan_interval_api",
+        "statistics_interval",
         "language",
         "_api_lock",
         "headers",

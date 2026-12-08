@@ -2285,8 +2285,8 @@
   {
     "label": "scrape: a request allowed its full timeout past the deadline",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "        return min(SCRAPER_REQUEST_TIMEOUT_SECONDS, remaining)",
-    "new": "        return SCRAPER_REQUEST_TIMEOUT_SECONDS",
+    "old": "        return min(ceiling, remaining)",
+    "new": "        return ceiling",
     "tests": "a_scrape_request_may_not_outlast_what_is_left_of_the_budget"
   },
   {
@@ -2641,7 +2641,7 @@
   },
   {
     "label": "expert: a postback that no longer asks the portal for a delta",
-    "path": "custom_components/wemportal/expert_writer.py",
+    "path": "custom_components/wemportal/web_postback.py",
     "old": "        \"X-MicrosoftAjax\": \"Delta=true\",",
     "new": "",
     "tests": "a_postback_asks_the_portal_for_a_delta_not_a_whole_page"
@@ -6765,8 +6765,8 @@
   {
     "label": "form: the api interval keeps a value above the ceiling",
     "path": "custom_components/wemportal/options_flow.py",
-    "old": "                        max=MAX_INTERVAL_SECONDS,\n",
-    "new": "",
+    "old": "                        max=MAX_INTERVAL_SECONDS,\n                    ),\n                ),\n                vol.Optional(\n                    CONF_STATISTICS_INTERVAL,\n",
+    "new": "                    ),\n                ),\n                vol.Optional(\n                    CONF_STATISTICS_INTERVAL,\n",
     "tests": "too_large_for_a_timer"
   },
   {
@@ -6978,5 +6978,215 @@
     "old": "        await hass.async_block_till_done(wait_background_tasks=True)",
     "new": "        await hass.async_block_till_done()",
     "tests": "follow_up_whose_read_takes_a_moment_is_still_waited_for"
+  },
+  {
+    "label": "scraper: the expert page read before the portal refreshed it",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        return self._settle_expert_page(r_expert.text)",
+    "new": "        return r_expert.text",
+    "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "scraper: polling goes on after the portal says the refresh is done",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if poll.done:\n                return latest",
+    "new": "            if False:\n                return latest",
+    "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "scraper: one poll more than the limit",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "EXPERT_REFRESH_POLLS: Final = 6",
+    "new": "EXPERT_REFRESH_POLLS: Final = 7",
+    "tests": "stops_after_six_polls"
+  },
+  {
+    "label": "scraper: a poll posts the form state of the expert page again",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            fields.update(poll.form)",
+    "new": "            poll.form.clear()",
+    "tests": "carries_the_form_state_of_the_previous_answer"
+  },
+  {
+    "label": "scraper: a poll without the values forgets the last ones",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if self._has_readings(poll.values):\n                latest = poll.values\n",
+    "new": "            latest = poll.values\n",
+    "tests": "poll_without_the_values_keeps_the_last_ones"
+  },
+  {
+    "label": "scraper: a poll lost in transit fails the scrape",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            _LOGGER.debug(\"Stopped waiting for fresh expert values: %s\", failure)\n            return None",
+    "new": "            raise failure from exc",
+    "tests": "poll_that_fails_in_transit_keeps"
+  },
+  {
+    "label": "scraper: a poll answered with an error fails the scrape",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        except ServerError as exc:\n            _LOGGER.debug(\"Stopped waiting for fresh expert values: %s\", exc)\n            return None",
+    "new": "        except ServerError:\n            raise",
+    "tests": "poll_answered_with_an_error_keeps"
+  },
+  {
+    "label": "scraper: polling goes on with a session that ran out",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        if is_login_page(response.url):\n            self._forget_session()\n            return None\n",
+    "new": "",
+    "tests": "lands_on_the_login_page_ends_the_polling"
+  },
+  {
+    "label": "scraper: a poll timed out on the rest of the cycle passed off as a lost request",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if isinstance(failure, PollDeadlineExceeded):\n                raise failure from exc\n",
+    "new": "",
+    "tests": "times_out_on_the_rest_of_the_cycle_is_the_deadline"
+  },
+  {
+    "label": "postback: a timer poll sent as a full postback",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "    EXPERT_ASYNCPOST_FIELD: \"true\",\n",
+    "new": "",
+    "tests": "poll_is_sent_the_way_the_page_sends_it"
+  },
+  {
+    "label": "postback: the delta stream split at its separator instead of read by length",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        segments.append((kind, identifier, content[start:end]))",
+    "new": "        segments.append((kind, identifier, content[start:].split(\"|\")[0]))",
+    "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "postback: the timer's data item no longer read as the end of the refresh",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        done=by_id.get(TIMER_CLIENT_ID, \"\").startswith(TIMER_STOPPED_PREFIX),",
+    "new": "        done=by_id.get(VALUES_PANEL_ID, \"\").startswith(TIMER_STOPPED_PREFIX),",
+    "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "form: the statistics interval keeps a value above the ceiling",
+    "path": "custom_components/wemportal/options_flow.py",
+    "old": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n                        min=MIN_SCAN_INTERVAL_API_SECONDS,\n                        max=MAX_INTERVAL_SECONDS,\n",
+    "new": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n                        min=MIN_SCAN_INTERVAL_API_SECONDS,\n",
+    "tests": "too_large_for_a_timer"
+  },
+  {
+    "label": "statistics: read at the fixed hour again instead of the chosen interval",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "            and (now - self.last_statistics_fetch) < self.statistics_interval\n",
+    "new": "            and (now - self.last_statistics_fetch) < 3600\n",
+    "tests": "read_again_once_the_chosen_interval_has_passed"
+  },
+  {
+    "label": "statistics: a stored interval below the floor used as it is",
+    "path": "custom_components/wemportal/wemportalapi.py",
+    "old": "            DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n            MIN_SCAN_INTERVAL_API_SECONDS,\n",
+    "new": "            DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n            1,\n",
+    "tests": "stored_interval_below_the_floor_is_raised"
+  },
+  {
+    "label": "statistics: a failure retried an hour minus the retry wait later, whatever the interval",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "                    self.statistics_interval - STATISTICS_RETRY_INTERVAL_SECONDS,\n",
+    "new": "                    3600 - STATISTICS_RETRY_INTERVAL_SECONDS,\n",
+    "tests": "failed_read_retries_no_later_than_the_chosen_interval"
+  },
+  {
+    "label": "postback: the delta framed by Python's count instead of UTF-16 units",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        end = _after_units(content, start, length)\n",
+    "new": "        end = start + length\n",
+    "tests": "counted_twice_by_the_portal"
+  },
+  {
+    "label": "postback: a segment shorter than announced handed on as complete",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "    if units != 0:\n        return None\n    return position\n",
+    "new": "    return position\n",
+    "tests": "segment_shorter_than_announced or ends_inside_a_character"
+  },
+  {
+    "label": "postback: the delta's form state no longer read by hidden_fields",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "            for kind, identifier, value in delta_segments(content)\n            if kind == HIDDEN_FIELD_SEGMENT\n",
+    "new": "            for kind, identifier, value in delta_segments(content)\n            if False\n",
+    "tests": "does_not_shift_the_form_state"
+  },
+  {
+    "label": "postback: a redirecting answer not recognised",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        redirected=REDIRECT_SEGMENT in kinds,\n",
+    "new": "        redirected=False,\n",
+    "tests": "answer_that_redirects_ends_the_polling"
+  },
+  {
+    "label": "postback: an answer reporting an error not recognised",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        failed=ERROR_SEGMENT in kinds,\n",
+    "new": "        failed=False,\n",
+    "tests": "error_ends_the_polling"
+  },
+  {
+    "label": "scraper: a redirected poll keeps the dead session",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        if poll.redirected:\n            self._forget_session()\n",
+    "new": "",
+    "tests": "redirect_ends_the_polling_and_the_session or redirected_mid_poll"
+  },
+  {
+    "label": "scraper: a poll started without the time for it",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if not self._time_for_a_poll():\n                return latest\n",
+    "new": "",
+    "tests": "no_poll_is_started_without_the_time_for_it"
+  },
+  {
+    "label": "scraper: a poll allowed the scrape's full timeout",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "                timeout=self._request_timeout(EXPERT_REFRESH_POLL_TIMEOUT_SECONDS),",
+    "new": "                timeout=self._request_timeout(),",
+    "tests": "waits_no_longer_than_a_poll_needs"
+  },
+  {
+    "label": "scraper: polls sent back to back",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            time.sleep(EXPERT_REFRESH_POLL_SECONDS)\n",
+    "new": "",
+    "tests": "polls_are_two_seconds_apart"
+  },
+  {
+    "label": "scraper: a redrawn panel without readings taken as the values",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if self._has_readings(poll.values):\n                latest = poll.values\n",
+    "new": "            if poll.values:\n                latest = poll.values\n",
+    "tests": "redrawn_panel_without_values_keeps or reads_as_nothing_keeps"
+  },
+  {
+    "label": "postback: a timer poll without the page's script version",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "    EXPERT_PAGE_TSM_ID_FIELD: EXPERT_PAGE_TSM_VALUE,\n",
+    "new": "",
+    "tests": "poll_is_sent_the_way_the_page_sends_it"
+  },
+  {
+    "label": "form: the statistics interval keeps a value below the floor",
+    "path": "custom_components/wemportal/options_flow.py",
+    "old": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n                        min=MIN_SCAN_INTERVAL_API_SECONDS,\n",
+    "new": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n",
+    "tests": "below_its_floor_is_saved_as_the_floor"
+  },
+  {
+    "label": "postback: a segment not closed where its length ends handed on",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        if end is None or content[end : end + 1] != \"|\":\n",
+    "new": "        if end is None:\n",
+    "tests": "not_closed_where_its_length_ends"
+  },
+  {
+    "label": "scraper: a dead session handed back to the api in the page's cookies",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        self.cookie = {}\n        self.session.cookies.clear()\n",
+    "new": "        self.cookie = {}\n",
+    "tests": "mid_poll_is_not_handed_back"
   }
 ]

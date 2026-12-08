@@ -68,7 +68,7 @@ def async_add_readings_as_they_appear(
     never look again. Four ordinary situations produce a reading only on a
     LATER cycle: a device that was unreachable at startup (get_parameters
     skips it), the parameter re-discovery that deliberately waits for the
-    second cycle, the hourly statistics whose first attempt failed - those are
+    second cycle, the statistics whose first attempt failed - those are
     the Energy Dashboard rows - and the scrape half of `both` mode. Every one
     of them ended as coordinator data no entity ever rendered, until somebody
     reloaded the entry by hand. There is no update listener that would have

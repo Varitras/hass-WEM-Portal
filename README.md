@@ -138,8 +138,8 @@ integration re-reads it about once an hour.
 
 Each statistics group - consumption, heat output - is an energy sensor
 holding the current day's total (state class `total`, starting again at
-midnight), ready for the Energy Dashboard. They are fetched once an hour — that is the
-portal's own granularity, and asking more often only spends requests.
+midnight), ready for the Energy Dashboard. They are read once an hour, or as often
+as `statistics_interval` says; each read is several requests per device.
 
 ---
 
@@ -263,8 +263,14 @@ The integration is built around that:
   pause is active, and say so — deleting and re-adding the integration to "fix"
   a block is the one thing that reliably prolongs it.
 - Repeated failures back off progressively instead of retrying at full speed.
+- A web scrape waits until the portal has fetched the device's current values:
+  it asks every 2 seconds until the portal says they are there, at most six
+  times (four on a tested installation). With the two requests for the page
+  itself, a scrape is up to eight requests, ten with a fresh login, and a
+  few more when a kept session has run out and the scrape logs in again.
 - Parameter lists are discovered once and re-read daily, not every cycle.
-- Weekly programmes refresh hourly, statistics hourly. After a start both
+- Weekly programmes refresh hourly, statistics hourly unless
+  `statistics_interval` says otherwise. After a start both
   follow within a few minutes rather than holding up Home Assistant's start;
   until then a programme sensor shows only its programmed windows, without
   level names.
@@ -293,12 +299,13 @@ connection, they share the same budget.
 
 ### Polling
 
-Both intervals are entered in seconds, and held to one week at most.
+The intervals are entered in seconds, and held to one week at most.
 
 | Option | Default | Notes |
 |---|---|---|
 | `scan_interval` | 30 min | Web scraping. Below 15 min is not recommended; under 60 s is clamped to 60 s. |
 | `api_scan_interval` | 5 min | Mobile API. Should not go below 3 min; under 60 s is clamped to 60 s. |
+| `statistics_interval` | 1 h | Energy statistics, read with the API polling (`api` and `both` modes). Each read is several requests per device; under 60 s is clamped to 60 s. |
 | `language` | `en` | `en` or `de`. |
 | `mode` | `api` | Re-validated against the portal when changed. |
 
