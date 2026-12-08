@@ -6989,7 +6989,7 @@
   {
     "label": "scraper: polling goes on after the portal says the refresh is done",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "            if done:\n                return latest",
+    "old": "            if poll.done:\n                return latest",
     "new": "            if False:\n                return latest",
     "tests": "read_after_the_second_wave_of_fresh_values"
   },
@@ -7003,15 +7003,15 @@
   {
     "label": "scraper: a poll posts the form state of the expert page again",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "            fields.update(next_fields)",
-    "new": "            next_fields.clear()",
+    "old": "            fields.update(poll.form)",
+    "new": "            poll.form.clear()",
     "tests": "carries_the_form_state_of_the_previous_answer"
   },
   {
     "label": "scraper: a poll without the values forgets the last ones",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "            latest = values or latest",
-    "new": "            latest = values",
+    "old": "            latest = poll.values or latest",
+    "new": "            latest = poll.values",
     "tests": "poll_without_the_values_keeps_the_last_ones"
   },
   {
@@ -7052,15 +7052,15 @@
   {
     "label": "postback: the delta stream split at its separator instead of read by length",
     "path": "custom_components/wemportal/web_postback.py",
-    "old": "        segments.append((kind, identifier, content[start : start + length]))",
+    "old": "        segments.append((kind, identifier, content[start:end]))",
     "new": "        segments.append((kind, identifier, content[start:].split(\"|\")[0]))",
     "tests": "read_after_the_second_wave_of_fresh_values"
   },
   {
     "label": "postback: the timer's data item no longer read as the end of the refresh",
     "path": "custom_components/wemportal/web_postback.py",
-    "old": "        elif identifier == TIMER_CLIENT_ID:",
-    "new": "        elif identifier == VALUES_PANEL_ID:",
+    "old": "        done=by_id.get(TIMER_CLIENT_ID, \"\").startswith(TIMER_STOPPED_PREFIX),",
+    "new": "        done=by_id.get(VALUES_PANEL_ID, \"\").startswith(TIMER_STOPPED_PREFIX),",
     "tests": "read_after_the_second_wave_of_fresh_values"
   },
   {
@@ -7090,5 +7090,47 @@
     "old": "                    self.statistics_interval - STATISTICS_RETRY_INTERVAL_SECONDS,\n",
     "new": "                    3600 - STATISTICS_RETRY_INTERVAL_SECONDS,\n",
     "tests": "failed_read_retries_no_later_than_the_chosen_interval"
+  },
+  {
+    "label": "postback: the delta framed by Python's count instead of UTF-16 units",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        end = _after_units(content, start, length)\n",
+    "new": "        end = start + length\n",
+    "tests": "counted_twice_by_the_portal"
+  },
+  {
+    "label": "postback: a segment shorter than announced handed on as complete",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "    if units != 0:\n        return None\n    return position\n",
+    "new": "    return position\n",
+    "tests": "segment_shorter_than_announced or ends_inside_a_character"
+  },
+  {
+    "label": "postback: the delta's form state no longer read by hidden_fields",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "            for kind, identifier, value in delta_segments(content)\n            if kind == HIDDEN_FIELD_SEGMENT\n",
+    "new": "            for kind, identifier, value in delta_segments(content)\n            if False\n",
+    "tests": "does_not_shift_the_form_state"
+  },
+  {
+    "label": "postback: a redirecting answer not recognised",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        redirected=REDIRECT_SEGMENT in kinds,\n",
+    "new": "        redirected=False,\n",
+    "tests": "answer_that_redirects_ends_the_polling"
+  },
+  {
+    "label": "postback: an answer reporting an error not recognised",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        failed=ERROR_SEGMENT in kinds,\n",
+    "new": "        failed=False,\n",
+    "tests": "error_ends_the_polling"
+  },
+  {
+    "label": "scraper: a redirected poll keeps the dead session",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "                # The session ran out; the page read so far still stands.\n                self.cookie = {}\n",
+    "new": "                pass\n",
+    "tests": "redirect_ends_the_polling_and_the_session"
   }
 ]

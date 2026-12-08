@@ -231,3 +231,30 @@ def test_a_poll_that_times_out_on_the_rest_of_the_cycle_is_the_deadline():
 
     with pytest.raises(PollDeadlineExceeded):
         scraper._load_expert_page()
+
+
+def test_a_poll_answered_with_a_redirect_ends_the_polling_and_the_session():
+    """A session that ran out is redirected inside the delta (HTTP 200), so
+    the address alone does not show it."""
+    scraper = _scraper(
+        [
+            _Answer(_delta("2.0")),
+            _Answer(_segment("pageRedirect", "", "/Web/Login.aspx")),
+        ]
+        + [_Answer(_delta("3.0"))] * 4
+    )
+    scraper.cookie = {"ASP.NET_SessionId": "abc"}
+
+    assert _outside_temperature(scraper) == 2.0
+    assert len(scraper.session.timer_posts) == 2
+    assert scraper.cookie == {}, "the dead session would be tried again"
+
+
+def test_a_poll_answered_with_a_server_error_ends_the_polling():
+    scraper = _scraper(
+        [_Answer(_delta("2.0")), _Answer(_segment("error", "500", "Server error"))]
+        + [_Answer(_delta("3.0"))] * 4
+    )
+
+    assert _outside_temperature(scraper) == 2.0
+    assert len(scraper.session.timer_posts) == 2

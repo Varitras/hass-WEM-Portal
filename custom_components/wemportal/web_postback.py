@@ -7,7 +7,7 @@ them, and the scraper polls the expert page's refresh timer with them. Kept
 apart from the expert client so the scraper can use them without loading it.
 """
 
-from typing import Final
+from typing import Final, NamedTuple
 import logging
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,12 +80,36 @@ VALUES_PANEL_ID: Final = "ctl00_ctl00_rdMain_C_controlExtension_ContentWithoutGr
 TIMER_CLIENT_ID: Final = "ctl00_DeviceContextControl1_timerUpdateData"
 TIMER_STOPPED_PREFIX: Final = "[false"
 
+# The segments an answer carries instead of the page when the session ran
+# out (a redirect, to the login) or the server failed.
+REDIRECT_SEGMENT: Final = "pageRedirect"
+ERROR_SEGMENT: Final = "error"
+
+# Above it a character takes two UTF-16 units, the unit the lengths count.
+LAST_SINGLE_UNIT_CHARACTER: Final = 0xFFFF
+
+
+class TimerPoll(NamedTuple):
+    """What one poll of the expert page's refresh timer answered."""
+
+    # The form state for the next poll.
+    form: dict[str, str]
+    # The values panel, "" if the answer did not redraw it.
+    values: str
+    # The portal says its refresh is done.
+    done: bool
+    # The answer is a redirect - the session ran out - or a server error.
+    redirected: bool
+    failed: bool
+
 
 def delta_segments(content: str) -> list[tuple[str, str, str]]:
     """(kind, id, content) of each segment of an async postback's answer.
 
     Read by the length, not by the separator: a segment's HTML can carry the
-    separator itself. A stream that stops making sense ends the list there.
+    separator itself. The length counts UTF-16 units, as a JavaScript string
+    does. A stream that stops making sense - a segment shorter than it says,
+    or not closed by the separator - ends the list there.
     """
     segments = []
     position = 0
@@ -95,28 +119,42 @@ def delta_segments(content: str) -> list[tuple[str, str, str]]:
             break
         length, kind, identifier = int(head[0]), head[1], head[2]
         start = position + len(head[0]) + len(kind) + len(identifier) + 3
-        segments.append((kind, identifier, content[start : start + length]))
-        position = start + length + 1
+        end = _after_units(content, start, length)
+        if end is None or content[end : end + 1] != "|":
+            break
+        segments.append((kind, identifier, content[start:end]))
+        position = end + 1
     return segments
 
 
-def read_timer_poll(content: str) -> tuple[dict[str, str], str, bool]:
-    """What one poll of the expert page's refresh timer answered.
+def _after_units(content: str, start: int, units: int) -> int | None:
+    """The index `units` UTF-16 units after `start`, or None if the content
+    ends first or a character straddles the end."""
+    position = start
+    while units > 0 and position < len(content):
+        units -= 2 if ord(content[position]) > LAST_SINGLE_UNIT_CHARACTER else 1
+        position += 1
+    if units != 0:
+        return None
+    return position
 
-    The form state for the next poll, the values panel ("" if the answer did
-    not redraw it), and whether the portal says its refresh is done.
-    """
-    fields = {}
-    values = ""
-    done = False
-    for kind, identifier, segment in delta_segments(content):
-        if kind == HIDDEN_FIELD_SEGMENT:
-            fields[identifier] = segment
-        elif identifier == VALUES_PANEL_ID:
-            values = segment
-        elif identifier == TIMER_CLIENT_ID:
-            done = segment.startswith(TIMER_STOPPED_PREFIX)
-    return fields, values, done
+
+def read_timer_poll(content: str) -> TimerPoll:
+    """What one poll of the expert page's refresh timer answered."""
+    segments = delta_segments(content)
+    kinds = {kind for kind, _, _ in segments}
+    by_id = {identifier: segment for _, identifier, segment in segments}
+    return TimerPoll(
+        form={
+            identifier: segment
+            for kind, identifier, segment in segments
+            if kind == HIDDEN_FIELD_SEGMENT
+        },
+        values=by_id.get(VALUES_PANEL_ID, ""),
+        done=by_id.get(TIMER_CLIENT_ID, "").startswith(TIMER_STOPPED_PREFIX),
+        redirected=REDIRECT_SEGMENT in kinds,
+        failed=ERROR_SEGMENT in kinds,
+    )
 
 
 def hidden_fields(content: str) -> dict[str, str]:

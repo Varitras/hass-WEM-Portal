@@ -75,13 +75,10 @@ ROW_VALUE_XPATH = (
     'or contains(@class, "simpleDataValueEnumCell")]/span/text()'
 )
 
-# The expert page carries the portal's own copy of the values. The device's
-# current ones arrive over the next seconds, pulled by a timer the page runs
-# in a browser, and in more than one wave: measured on one installation, the
-# values changed with the second poll and again with the fourth, the one in
-# between changed nothing, and only the fourth said the refresh was done.
-# Six leave room for a slower refresh; one that never says it is done ends
-# there, with the last values.
+# The expert page carries the portal's copy of the values; the device's
+# arrive over the next seconds through a timer the page runs, in waves: on one
+# installation with the 2nd and the 4th poll, and only the 4th said the
+# refresh was done. Six leave room for a slower one.
 EXPERT_REFRESH_POLLS: Final = 6
 EXPERT_REFRESH_POLL_SECONDS: Final = 2
 
@@ -454,10 +451,15 @@ class WemPortalScraper:
             answer = self._poll_refresh(fields)
             if answer is None:
                 return latest
-            next_fields, values, done = read_timer_poll(answer)
-            fields.update(next_fields)
-            latest = values or latest
-            if done:
+            poll = read_timer_poll(answer)
+            if poll.redirected:
+                # The session ran out; the page read so far still stands.
+                self.cookie = {}
+            if poll.redirected or poll.failed:
+                return latest
+            fields.update(poll.form)
+            latest = poll.values or latest
+            if poll.done:
                 return latest
         _LOGGER.debug(
             "The portal did not finish refreshing the expert page within %d "
