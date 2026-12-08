@@ -75,6 +75,4 @@ def test_an_answer_that_reports_an_error_ends_the_polling():
 
 def test_a_length_that_ends_inside_a_character_is_no_boundary():
     """Half of a character counted twice cannot be where a segment ends."""
-    poll = read_timer_poll(f"1|updatePanel|{VALUES_PANEL}|🏠|")
-
-    assert poll.values == ""
+    assert hidden_fields("1|hiddenField|__VIEWSTATE|🏠|") == {}
