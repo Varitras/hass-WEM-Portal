@@ -293,3 +293,45 @@ def test_a_poll_answered_with_a_server_error_ends_the_polling():
 
     assert _outside_temperature(scraper) == 2.0
     assert len(scraper.session.timer_posts) == 2
+
+
+def test_a_redrawn_panel_that_reads_as_nothing_keeps_the_last_values():
+    """The panel class alone is no proof: an empty skeleton carries it too,
+    and replacing the page with it failed the scrape after a fresh login."""
+    skeleton = '<div class="RadPanelBar RadPanelBar_Default rpbSimpleData"></div>'
+    scraper = _scraper(
+        [
+            _Answer(_delta("2.0")),
+            _Answer(_segment("updatePanel", VALUES_PANEL, skeleton)),
+            _Answer(_delta(None, finished=True)),
+        ]
+    )
+
+    assert _outside_temperature(scraper) == 2.0
+
+
+def test_a_session_redirected_mid_poll_is_not_handed_back_for_reuse():
+    """The scrape hands its session cookies back to the api, which gives
+    them to the next scrape; a dead session there costs a wasted try."""
+    scraper = _scraper(
+        [
+            _Answer(_delta("2.0")),
+            _Answer(_segment("pageRedirect", "", "/Web/Login.aspx")),
+        ]
+    )
+    scraper.cookie = {"ASP.NET_SessionId": "abc"}
+
+    readings = scraper.scrape()
+
+    assert readings[0]["cookie"] == {}
+
+
+def test_a_session_that_lands_on_the_login_page_mid_poll_is_not_handed_back():
+    scraper = _scraper(
+        [_Answer(_delta("2.0")), _Answer("<html>login</html>", url=LOGIN_URL)]
+    )
+    scraper.cookie = {"ASP.NET_SessionId": "abc"}
+
+    readings = scraper.scrape()
+
+    assert readings[0]["cookie"] == {}

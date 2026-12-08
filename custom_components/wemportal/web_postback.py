@@ -96,9 +96,6 @@ HIDDEN_FIELD_MARKER: Final = f"|{HIDDEN_FIELD_SEGMENT}|"
 VALUES_PANEL_ID: Final = "ctl00_ctl00_rdMain_C_controlExtension_ContentWithoutGridPanel"
 TIMER_CLIENT_ID: Final = "ctl00_DeviceContextControl1_timerUpdateData"
 TIMER_STOPPED_PREFIX: Final = "[false"
-# The class of the panels the values sit in. A redraw without them - a
-# placeholder, an error panel - is not the values.
-DATA_PANEL_CLASS: Final = "rpbSimpleData"
 
 # The segments an answer carries instead of the page when the session ran
 # out (a redirect, to the login) or the server failed.
@@ -114,7 +111,7 @@ class TimerPoll(NamedTuple):
 
     # The form state for the next poll.
     form: dict[str, str]
-    # The values panel, "" if the answer did not redraw it with values.
+    # The values panel, "" if the answer did not redraw it.
     values: str
     # The portal says its refresh is done.
     done: bool
@@ -170,18 +167,11 @@ def read_timer_poll(content: str) -> TimerPoll:
             for kind, identifier, segment in segments
             if kind == HIDDEN_FIELD_SEGMENT
         },
-        values=_with_data_panels(by_id.get(VALUES_PANEL_ID, "")),
+        values=by_id.get(VALUES_PANEL_ID, ""),
         done=by_id.get(TIMER_CLIENT_ID, "").startswith(TIMER_STOPPED_PREFIX),
         redirected=REDIRECT_SEGMENT in kinds,
         failed=ERROR_SEGMENT in kinds,
     )
-
-
-def _with_data_panels(panel: str) -> str:
-    """The redrawn values panel, or "" if it carries no data panels."""
-    if DATA_PANEL_CLASS not in panel:
-        return ""
-    return panel
 
 
 def hidden_fields(content: str) -> dict[str, str]:

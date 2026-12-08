@@ -43,6 +43,7 @@ from .web_postback import (
     TIMER_POLL_FIELDS,
     ajax_headers,
     hidden_fields,
+    TimerPoll,
     read_timer_poll,
 )
 from .web_protocol import (
@@ -457,17 +458,12 @@ class WemPortalScraper:
             if not self._time_for_a_poll():
                 return latest
             time.sleep(EXPERT_REFRESH_POLL_SECONDS)
-            answer = self._poll_refresh(fields)
-            if answer is None:
-                return latest
-            poll = read_timer_poll(answer)
-            if poll.redirected:
-                # The session ran out; the page read so far still stands.
-                self.cookie = {}
-            if poll.redirected or poll.failed:
+            poll = self._poll_refresh(fields)
+            if poll is None:
                 return latest
             fields.update(poll.form)
-            latest = poll.values or latest
+            if self._has_readings(poll.values):
+                latest = poll.values
             if poll.done:
                 return latest
         _LOGGER.debug(
@@ -484,7 +480,22 @@ class WemPortalScraper:
         needed = EXPERT_REFRESH_POLL_SECONDS + EXPERT_REFRESH_POLL_TIMEOUT_SECONDS
         return remaining is None or remaining > needed
 
-    def _poll_refresh(self, fields: dict[str, str]) -> str | None:
+    def _has_readings(self, candidate: str) -> bool:
+        """Whether a redrawn values panel holds rows the parser reads - a
+        placeholder, an error panel or an empty skeleton does not."""
+        return bool(candidate) and (
+            self.parse_expert_page(candidate, source="a refresh poll", required=False)
+            is not None
+        )
+
+    def _forget_session(self) -> None:
+        """A session that ran out mid-scrape: not to be tried again, neither
+        through this object nor through the cookies the parsed page hands back
+        to the api for the next scrape."""
+        self.cookie = {}
+        self.session.cookies.clear()
+
+    def _poll_refresh(self, fields: dict[str, str]) -> TimerPoll | None:
         """One poll of the refresh timer, or None to stop polling.
 
         The page read so far is a complete answer, so a lost request, an
@@ -510,8 +521,14 @@ class WemPortalScraper:
             _LOGGER.debug("Stopped waiting for fresh expert values: %s", exc)
             return None
         if is_login_page(response.url):
+            self._forget_session()
             return None
-        return response.text
+        poll = read_timer_poll(response.text)
+        if poll.redirected:
+            self._forget_session()
+        if poll.redirected or poll.failed:
+            return None
+        return poll
 
     def log_in(self) -> None:
         """Log in on this session, or raise saying why it did not work.

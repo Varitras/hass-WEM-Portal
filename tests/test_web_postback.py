@@ -25,7 +25,8 @@ EMOJI_PANEL = _segment(
 
 
 def test_a_character_counted_twice_by_the_portal_does_not_shift_the_form_state():
-    """The expert client navigates on these fields; the old reader found them."""
+    """The expert client navigates on these fields, and the reader it used
+    before - which split at the separator - found them."""
     answer = EMOJI_PANEL + _segment("hiddenField", "__VIEWSTATE", "abc")
 
     assert hidden_fields(answer) == {"__VIEWSTATE": "abc"}
@@ -76,3 +77,8 @@ def test_an_answer_that_reports_an_error_ends_the_polling():
 def test_a_length_that_ends_inside_a_character_is_no_boundary():
     """Half of a character counted twice cannot be where a segment ends."""
     assert hidden_fields("1|hiddenField|__VIEWSTATE|🏠|") == {}
+
+
+def test_a_segment_not_closed_where_its_length_ends_is_not_handed_on():
+    """A length one short would hand on the value without its last character."""
+    assert hidden_fields("2|hiddenField|__VIEWSTATE|abc|") == {}

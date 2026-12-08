@@ -7010,8 +7010,8 @@
   {
     "label": "scraper: a poll without the values forgets the last ones",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "            latest = poll.values or latest",
-    "new": "            latest = poll.values",
+    "old": "            if self._has_readings(poll.values):\n                latest = poll.values\n",
+    "new": "            latest = poll.values\n",
     "tests": "poll_without_the_values_keeps_the_last_ones"
   },
   {
@@ -7031,8 +7031,8 @@
   {
     "label": "scraper: polling goes on with a session that ran out",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "        if is_login_page(response.url):\n            return None\n        return response.text",
-    "new": "        return response.text",
+    "old": "        if is_login_page(response.url):\n            self._forget_session()\n            return None\n",
+    "new": "",
     "tests": "lands_on_the_login_page_ends_the_polling"
   },
   {
@@ -7129,9 +7129,9 @@
   {
     "label": "scraper: a redirected poll keeps the dead session",
     "path": "custom_components/wemportal/scraper.py",
-    "old": "                # The session ran out; the page read so far still stands.\n                self.cookie = {}\n",
-    "new": "                pass\n",
-    "tests": "redirect_ends_the_polling_and_the_session"
+    "old": "        if poll.redirected:\n            self._forget_session()\n",
+    "new": "",
+    "tests": "redirect_ends_the_polling_and_the_session or redirected_mid_poll"
   },
   {
     "label": "scraper: a poll started without the time for it",
@@ -7155,11 +7155,11 @@
     "tests": "polls_are_two_seconds_apart"
   },
   {
-    "label": "postback: a redrawn panel without values taken as the values",
-    "path": "custom_components/wemportal/web_postback.py",
-    "old": "    if DATA_PANEL_CLASS not in panel:\n        return \"\"\n",
-    "new": "",
-    "tests": "redrawn_panel_without_values_keeps"
+    "label": "scraper: a redrawn panel without readings taken as the values",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if self._has_readings(poll.values):\n                latest = poll.values\n",
+    "new": "            if poll.values:\n                latest = poll.values\n",
+    "tests": "redrawn_panel_without_values_keeps or reads_as_nothing_keeps"
   },
   {
     "label": "postback: a timer poll without the page's script version",
@@ -7174,5 +7174,19 @@
     "old": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n                        min=MIN_SCAN_INTERVAL_API_SECONDS,\n",
     "new": "                        DEFAULT_CONF_STATISTICS_INTERVAL_VALUE,\n                    ),\n                ): vol.All(\n                    cv.positive_int,\n                    vol.Clamp(\n",
     "tests": "below_its_floor_is_saved_as_the_floor"
+  },
+  {
+    "label": "postback: a segment not closed where its length ends handed on",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        if end is None or content[end : end + 1] != \"|\":\n",
+    "new": "        if end is None:\n",
+    "tests": "not_closed_where_its_length_ends"
+  },
+  {
+    "label": "scraper: a dead session handed back to the api in the page's cookies",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        self.cookie = {}\n        self.session.cookies.clear()\n",
+    "new": "        self.cookie = {}\n",
+    "tests": "mid_poll_is_not_handed_back"
   }
 ]

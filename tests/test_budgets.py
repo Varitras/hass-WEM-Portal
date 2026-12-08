@@ -129,10 +129,11 @@ LINE_BUDGETS = {
     # Down to 1860 when the async postback protocol moved to web_postback.py,
     # which the scraper shares.
     "expert_writer.py": 1860,
-    # Over the limit by 16 for reading the expert page once the portal has
-    # refreshed it: the polls, their own timeout and the check that the cycle
-    # has time for one. How an answer reads lives in web_postback.py.
-    "scraper.py": 916,
+    # Over the limit by 33 for reading the expert page once the portal has
+    # refreshed it: the polls, their own timeout, the check that the cycle
+    # has time for one, that a redraw holds readings, and forgetting a
+    # session that ran out. How an answer reads lives in web_postback.py.
+    "scraper.py": 933,
 }
 
 # SonarSource's own default. Above it, a function is one somebody has to
