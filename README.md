@@ -263,6 +263,9 @@ The integration is built around that:
   pause is active, and say so — deleting and re-adding the integration to "fix"
   a block is the one thing that reliably prolongs it.
 - Repeated failures back off progressively instead of retrying at full speed.
+- A web scrape waits until the portal has fetched the device's current values:
+  it asks every 2 seconds until the portal says they are there, at most six
+  times. That adds a few requests and a few seconds to each scrape.
 - Parameter lists are discovered once and re-read daily, not every cycle.
 - Weekly programmes refresh hourly, statistics hourly. After a start both
   follow within a few minutes rather than holding up Home Assistant's start;

@@ -1,7 +1,7 @@
 """Web scraping scraper for WEM Portal using curl_cffi."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Final
 import logging
 import time
 
@@ -39,6 +39,12 @@ from .utils import (
     unit_to_icon,
     unit_to_state_class,
 )
+from .web_postback import (
+    TIMER_POLL_FIELDS,
+    ajax_headers,
+    hidden_fields,
+    read_timer_poll,
+)
 from .web_protocol import (
     log_refusal,
     is_expert_view,
@@ -68,6 +74,16 @@ ROW_VALUE_XPATH = (
     './/td[contains(@class, "simpleDataValueCell") '
     'or contains(@class, "simpleDataValueEnumCell")]/span/text()'
 )
+
+# The expert page carries the portal's own copy of the values. The device's
+# current ones arrive over the next seconds, pulled by a timer the page runs
+# in a browser, and in more than one wave: measured on one installation, the
+# values changed with the second poll and again with the fourth, the one in
+# between changed nothing, and only the fourth said the refresh was done.
+# Six leave room for a slower refresh; one that never says it is done ends
+# there, with the last values.
+EXPERT_REFRESH_POLLS: Final = 6
+EXPERT_REFRESH_POLL_SECONDS: Final = 2
 
 
 def _panel_key(heading: str) -> str:
@@ -426,7 +442,58 @@ class WemPortalScraper:
         # for it, and the fresh login published that third as the page.
         if not is_expert_view(r_expert.text):
             return None
-        return r_expert.text
+        return self._settle_expert_page(r_expert.text)
+
+    def _settle_expert_page(self, page: str) -> str:
+        """The expert page with the values the device has now, or the
+        freshest the polls got (see EXPERT_REFRESH_POLLS)."""
+        fields = hidden_fields(page)
+        latest = page
+        for _ in range(EXPERT_REFRESH_POLLS):
+            time.sleep(EXPERT_REFRESH_POLL_SECONDS)
+            answer = self._poll_refresh(fields)
+            if answer is None:
+                return latest
+            next_fields, values, done = read_timer_poll(answer)
+            fields.update(next_fields)
+            latest = values or latest
+            if done:
+                return latest
+        _LOGGER.debug(
+            "The portal did not finish refreshing the expert page within %d "
+            "polls; reading the values it had by then.",
+            EXPERT_REFRESH_POLLS,
+        )
+        return latest
+
+    def _poll_refresh(self, fields: dict[str, str]) -> str | None:
+        """One poll of the refresh timer, or None to stop polling.
+
+        The page read so far is a complete answer, so a lost request, an
+        error status or a session that ran out keep it. A refusal - the rate
+        limit speaking - and a spent cycle end the scrape as anywhere else.
+        """
+        try:
+            response = self.session.post(
+                WEB_MAIN_URL,
+                data={**fields, **TIMER_POLL_FIELDS},
+                headers=ajax_headers(WEB_MAIN_URL),
+                timeout=self._request_timeout(),
+            )
+        except Exception as exc:  # noqa: BLE001
+            failure = self._transport_failure(exc, "refresh the expert page")
+            if isinstance(failure, PollDeadlineExceeded):
+                raise failure from exc
+            _LOGGER.debug("Stopped waiting for fresh expert values: %s", failure)
+            return None
+        try:
+            self._check_response(response, "refresh of the expert page")
+        except ServerError as exc:
+            _LOGGER.debug("Stopped waiting for fresh expert values: %s", exc)
+            return None
+        if is_login_page(response.url):
+            return None
+        return response.text
 
     def log_in(self) -> None:
         """Log in on this session, or raise saying why it did not work.

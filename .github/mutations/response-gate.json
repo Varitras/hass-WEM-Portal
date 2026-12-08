@@ -2641,7 +2641,7 @@
   },
   {
     "label": "expert: a postback that no longer asks the portal for a delta",
-    "path": "custom_components/wemportal/expert_writer.py",
+    "path": "custom_components/wemportal/web_postback.py",
     "old": "        \"X-MicrosoftAjax\": \"Delta=true\",",
     "new": "",
     "tests": "a_postback_asks_the_portal_for_a_delta_not_a_whole_page"
@@ -6978,5 +6978,89 @@
     "old": "        await hass.async_block_till_done(wait_background_tasks=True)",
     "new": "        await hass.async_block_till_done()",
     "tests": "follow_up_whose_read_takes_a_moment_is_still_waited_for"
+  },
+  {
+    "label": "scraper: the expert page read before the portal refreshed it",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        return self._settle_expert_page(r_expert.text)",
+    "new": "        return r_expert.text",
+    "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "scraper: polling goes on after the portal says the refresh is done",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if done:\n                return latest",
+    "new": "            if False:\n                return latest",
+    "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "scraper: one poll more than the limit",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "EXPERT_REFRESH_POLLS: Final = 6",
+    "new": "EXPERT_REFRESH_POLLS: Final = 7",
+    "tests": "stops_after_six_polls"
+  },
+  {
+    "label": "scraper: a poll posts the form state of the expert page again",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            fields.update(next_fields)",
+    "new": "            next_fields.clear()",
+    "tests": "carries_the_form_state_of_the_previous_answer"
+  },
+  {
+    "label": "scraper: a poll without the values forgets the last ones",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            latest = values or latest",
+    "new": "            latest = values",
+    "tests": "poll_without_the_values_keeps_the_last_ones"
+  },
+  {
+    "label": "scraper: a poll lost in transit fails the scrape",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            _LOGGER.debug(\"Stopped waiting for fresh expert values: %s\", failure)\n            return None",
+    "new": "            raise failure from exc",
+    "tests": "poll_that_fails_in_transit_keeps"
+  },
+  {
+    "label": "scraper: a poll answered with an error fails the scrape",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        except ServerError as exc:\n            _LOGGER.debug(\"Stopped waiting for fresh expert values: %s\", exc)\n            return None",
+    "new": "        except ServerError:\n            raise",
+    "tests": "poll_answered_with_an_error_keeps"
+  },
+  {
+    "label": "scraper: polling goes on with a session that ran out",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "        if is_login_page(response.url):\n            return None\n        return response.text",
+    "new": "        return response.text",
+    "tests": "lands_on_the_login_page_ends_the_polling"
+  },
+  {
+    "label": "scraper: a poll timed out on the rest of the cycle passed off as a lost request",
+    "path": "custom_components/wemportal/scraper.py",
+    "old": "            if isinstance(failure, PollDeadlineExceeded):\n                raise failure from exc\n",
+    "new": "",
+    "tests": "times_out_on_the_rest_of_the_cycle_is_the_deadline"
+  },
+  {
+    "label": "postback: a timer poll sent as a full postback",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "    EXPERT_ASYNCPOST_FIELD: \"true\",\n",
+    "new": "",
+    "tests": "poll_is_sent_the_way_the_page_sends_it"
+  },
+  {
+    "label": "postback: the delta stream split at its separator instead of read by length",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        segments.append((kind, identifier, content[start : start + length]))",
+    "new": "        segments.append((kind, identifier, content[start:].split(\"|\")[0]))",
+    "tests": "read_after_the_second_wave_of_fresh_values"
+  },
+  {
+    "label": "postback: the timer's data item no longer read as the end of the refresh",
+    "path": "custom_components/wemportal/web_postback.py",
+    "old": "        elif identifier == TIMER_CLIENT_ID:",
+    "new": "        elif identifier == VALUES_PANEL_ID:",
+    "tests": "read_after_the_second_wave_of_fresh_values"
   }
 ]

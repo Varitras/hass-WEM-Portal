@@ -41,6 +41,17 @@ from .exceptions import (
 )
 from .models import account_state
 from .utils import failure_is_new, failure_is_over, parse_portal_number
+from .web_postback import (
+    EXPERT_ASYNCPOST_FIELD,
+    EXPERT_PAGE_TSM_FIELD,
+    EXPERT_PAGE_TSM_PANEL_BY_TARGET,
+    EXPERT_TIMER_TARGET,
+    HIDDEN_FIELD_MARKER,
+    WEB_ACCEPT_LANGUAGE,
+    WEB_PORTAL_ORIGIN,
+    ajax_headers,
+    hidden_fields,
+)
 from .web_protocol import (
     log_refusal,
     is_expert_view,
@@ -52,13 +63,6 @@ from .web_protocol import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-# Telerik RadAjax async-postback marker. Real async postbacks (module
-# select, timer polls, dialog saves) carry this field set to "true" in the
-# body AND the X-MicrosoftAjax: Delta=true header. The submenu unlock is
-# NOT an async postback - it's a classic full postback ending in a 302
-# redirect - so it must omit both.
-EXPERT_ASYNCPOST_FIELD: Final = "__ASYNCPOST"
 
 # Extra fields the code-experts dialog's async postback needs (from HAR).
 # The dialog is a RadAjax async postback: besides __ASYNCPOST=true it
@@ -130,23 +134,7 @@ EXPERT_MODULE_MENU_TARGET: Final = (
     "ctl00$rdMain$C$controlExtension$iconMenu$rmMenuLayer"
 )
 
-# Extra fields the MAIN PAGE's async postbacks (module select, timer polls)
-# need, distinct from the dialog's (see above). Confirmed via HAR: the
-# security-code fix worked with only its 4 essential fields (no need to
-# replicate the page's full _ClientState clutter), so the same minimal
-# approach is tried here: __ASYNCPOST plus the ScriptManager field and its
-# static TSM version blob (identical across module-select and timer-poll
-# in the capture, i.e. tied to the page/session, not the specific postback).
-EXPERT_PAGE_TSM_FIELD: Final = "ctl00$RSMeControlNetPage"
-
 EXPERT_PAGE_TSM_ID_FIELD: Final = "ctl00_RSMeControlNetPage_TSM"
-
-# ScriptManager panel prefix per event target - the value sent is always
-# "ctl00$ctl00$<panel>|<event_target>" (confirmed via HAR for both targets).
-EXPERT_PAGE_TSM_PANEL_BY_TARGET: Final = {
-    "ctl00$rdMain$C$controlExtension$iconMenu$rmMenuLayer": "ctl00$ctl00$rdMain$C$controlExtension$ContentWithoutGridPanel",
-    "ctl00$DeviceContextControl1$timerUpdateData": "ctl00$ctl00$DeviceContextControl1Panel",
-}
 
 EXPERT_PAGE_TSM_VALUE: Final = (
     ";;Telerik.Web.UI, Version=2020.1.114.45, Culture=neutral, "
@@ -285,24 +273,12 @@ EXPERT_SUBMENU_CLIENTSTATE_VALUE: Final = (
 # Submenu postback that opens the expert-code (Fachmann) dialog.
 EXPERT_SUBMENU_TARGET: Final = "ctl00$SubMenuControl1$subMenu"
 
-# Timer postback that pulls live values after navigating to a module.
-EXPERT_TIMER_TARGET: Final = "ctl00$DeviceContextControl1$timerUpdateData"
-
 # The portal's main pages don't use the standard __VIEWSTATE hidden field
 # but a Telerik/ECN variant, __ECNPAGEVIEWSTATE. The dialog pages
 # (CodeExpertsDetails, WwpsParameterDetails) do use plain __VIEWSTATE.
 # Both names are treated as the page's state field so diagnostics and
 # checks work across all navigation steps.
 EXPERT_VIEWSTATE_FIELDS: Final = ("__ECNPAGEVIEWSTATE", "__VIEWSTATE")
-
-WEB_ACCEPT_AJAX: Final = "*/*"
-
-# Accept-Language is identical across every request type (confirmed via
-# HAR) and was never sent at all - notable given this project's own prior
-# history of portal language-mismatch bugs. Accept differs by request
-# shape: navigational requests (page loads, the full submenu postback)
-# send the long browser-default value; async/XHR postbacks send "*/*".
-WEB_ACCEPT_LANGUAGE: Final = "de-DE,de;q=0.9,en-DE;q=0.8,en;q=0.7,en-US;q=0.6"
 
 WEB_ACCEPT_NAV: Final = (
     "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,"
@@ -318,15 +294,6 @@ WEB_ACCEPT_NAV: Final = (
 # value as WEB_MAIN_URL; consolidated into WEB_MAIN_URL.)
 WEB_CODE_EXPERTS_URL: Final = "https://www.wemportal.com/Web/UControls/Weishaupt/DataDisplay/CodeExpertsDetails.aspx"
 
-# The portal origin, sent on every postback (confirmed via HAR) - both
-# full and async postbacks include it. Async postbacks additionally
-# include X-Requested-With: XMLHttpRequest, which the ASP.NET AJAX
-# infrastructure commonly checks to recognize a legitimate AJAX callback
-# rather than a plain form submission. Neither header was being sent
-# before, which may explain why the Fachmann permission never actually
-# took effect server-side despite every postback being accepted.
-WEB_PORTAL_ORIGIN: Final = "https://www.wemportal.com"
-
 # Edit dialog endpoint; entityvalue identifies device/module/parameter.
 EXPERT_PARAMETER_URL = (
     "https://www.wemportal.com/Web/UControls/Weishaupt/DataDisplay/"
@@ -335,13 +302,6 @@ EXPERT_PARAMETER_URL = (
 
 # Form field carrying the value in the edit dialog.
 VALUE_FIELD_ID = "ctl00_DialogContent_ddlNewValue"
-
-# A Telerik/MS-Ajax async postback answers with a pipe-delimited delta stream
-# instead of HTML and labels each hidden field with this token. The marker
-# form is also how a delta response is told apart from a full page, so both
-# spellings come from one place - they are the same portal concept.
-_HIDDEN_FIELD_TOKEN = "hiddenField"
-_HIDDEN_FIELD_MARKER = f"|{_HIDDEN_FIELD_TOKEN}|"
 
 
 def short_entityvalue(entityvalue: str) -> str:
@@ -369,27 +329,6 @@ def _is_valid_entityvalue(entityvalue) -> bool:
         bool(re.fullmatch(r"[0-9A-Fa-f]+", cleaned))
         and len(cleaned) >= MIN_EXPERT_ENTITYVALUE_LENGTH
     )
-
-
-def _ajax_headers(referer: str) -> dict[str, str]:
-    """The headers a Telerik async postback is answered with a delta for.
-
-    Three call sites sent the same six and differed in the referer alone.
-    Without the first two the portal replies with a whole page instead of the
-    delta the parser expects, so they belong together rather than next to
-    whichever request happens to need them.
-
-    Navigation requests deliberately send a SMALLER set - no postback headers
-    and WEB_ACCEPT_NAV - because they do want a whole page back.
-    """
-    return {
-        "X-MicrosoftAjax": "Delta=true",
-        "Referer": referer,
-        "Origin": WEB_PORTAL_ORIGIN,
-        "X-Requested-With": "XMLHttpRequest",
-        "Accept": WEB_ACCEPT_AJAX,
-        "Accept-Language": WEB_ACCEPT_LANGUAGE,
-    }
 
 
 # Matches the edit-icon onclick that opens the parameter dialog. lxml returns
@@ -1033,7 +972,7 @@ class WemPortalExpertClient:
         _LOGGER.debug(
             "Expert navigation step 1 (main page): %d bytes, pagestate=%s",
             len(current_html),
-            self._has_viewstate(self._hidden_fields(current_html)),
+            self._has_viewstate(hidden_fields(current_html)),
         )
 
         # Step 2: switch to the Fachmann submenu. Classic full postback
@@ -1124,7 +1063,7 @@ class WemPortalExpertClient:
                 "Expert navigation step 2 (Fachmann unlock) done via "
                 "RAMMasterPage callback: %d bytes, pagestate=%s",
                 len(current_html),
-                self._has_viewstate(self._hidden_fields(current_html)),
+                self._has_viewstate(hidden_fields(current_html)),
             )
         else:
             _LOGGER.debug(
@@ -1221,7 +1160,7 @@ class WemPortalExpertClient:
             },
         )
         self._check_response(dialog_page, "security-code dialog")
-        fields = self._hidden_fields(dialog_page.text)
+        fields = hidden_fields(dialog_page.text)
         _LOGGER.debug(
             "Expert navigation: security-code dialog fetched, %d hidden fields, "
             "pagestate=%s, __VIEWSTATE len=%d, __EVENTVALIDATION len=%d",
@@ -1240,7 +1179,7 @@ class WemPortalExpertClient:
         fields[EXPERT_DIALOG_TSM_ID_FIELD] = EXPERT_DIALOG_TSM_ID_VALUE
         fields[EXPERT_DIALOG_RTS_STATE_FIELD] = EXPERT_DIALOG_RTS_STATE_VALUE
         self._check_gates()
-        security_headers = _ajax_headers(dialog_url)
+        security_headers = ajax_headers(dialog_url)
         code_response = self.session.post(
             dialog_url,
             data=fields,
@@ -1251,7 +1190,7 @@ class WemPortalExpertClient:
         _LOGGER.debug(
             "Expert navigation: security-code POST -> %d bytes, delta=%s",
             len(code_response.text),
-            _HIDDEN_FIELD_MARKER in code_response.text,
+            HIDDEN_FIELD_MARKER in code_response.text,
         )
 
     # --- ASP.NET postback helpers ------------------------------------
@@ -1263,41 +1202,6 @@ class WemPortalExpertClient:
         __VIEWSTATE - accept either as the state field.
         """
         return any(fields.get(name) for name in EXPERT_VIEWSTATE_FIELDS)
-
-    @staticmethod
-    def _hidden_fields(content) -> dict[str, str]:
-        """Extract hidden fields (VIEWSTATE, EVENTVALIDATION, ...).
-
-        Handles both response shapes:
-        - a normal HTML page (input[type=hidden]), and
-        - a Telerik/MS-Ajax async-postback delta response, which is NOT
-          HTML but a pipe-delimited stream containing e.g.
-          `...|hiddenField|__VIEWSTATE|<value>|...`. A plain HTML parser
-          finds nothing there, which would silently forward an empty
-          VIEWSTATE and break the navigation chain.
-        """
-        fields = {}
-        # Delta response: pipe-delimited, carries hiddenField segments.
-        if _HIDDEN_FIELD_MARKER in content:
-            parts = content.split("|")
-            for position, token in enumerate(parts):
-                if token == _HIDDEN_FIELD_TOKEN and position + 2 < len(parts):
-                    fields[parts[position + 1]] = parts[position + 2]
-            if fields:
-                return fields
-        # Otherwise parse as HTML.
-        try:
-            tree = html.fromstring(content)
-            for hidden_input in tree.xpath("//input[@type='hidden']"):
-                name = hidden_input.get("name")
-                if name:
-                    fields[name] = hidden_input.get("value", "")
-        except Exception as exc:  # noqa: BLE001
-            # Malformed/unparseable response: return whatever was collected
-            # so the caller degrades gracefully instead of crashing. Logged
-            # so a parsing regression (e.g. a portal format change) is visible.
-            _LOGGER.debug("Could not parse hidden fields from response: %s", exc)
-        return fields
 
     def _postback(
         self,
@@ -1323,7 +1227,7 @@ class WemPortalExpertClient:
         extra_fields lets a caller add postback-specific fields (e.g. a
         control's own client state) on top of the standard ones.
         """
-        fields = self._hidden_fields(current_html)
+        fields = hidden_fields(current_html)
         # Diagnostics: if the carried-over page state is missing/empty the
         # server won't advance the session state, and the chain fails
         # silently. Surface that instead.
@@ -1361,7 +1265,7 @@ class WemPortalExpertClient:
             panel = EXPERT_PAGE_TSM_PANEL_BY_TARGET.get(event_target)
             if panel is not None:
                 fields[EXPERT_PAGE_TSM_FIELD] = f"{panel}|{event_target}"
-            headers = _ajax_headers(WEB_MAIN_URL)
+            headers = ajax_headers(WEB_MAIN_URL)
         else:
             headers = {
                 "Referer": WEB_MAIN_URL,
@@ -1394,8 +1298,8 @@ class WemPortalExpertClient:
             event_target,
             async_postback,
             len(response.text),
-            _HIDDEN_FIELD_MARKER in response.text,
-            self._has_viewstate(self._hidden_fields(response.text)),
+            HIDDEN_FIELD_MARKER in response.text,
+            self._has_viewstate(hidden_fields(response.text)),
         )
         return response.text
 
@@ -1777,7 +1681,7 @@ class WemPortalExpertClient:
                 },
                 data=post_data,
                 timeout=SCRAPER_REQUEST_TIMEOUT_SECONDS,
-                headers=_ajax_headers(self._last_dialog_url or WEB_MAIN_URL),
+                headers=ajax_headers(self._last_dialog_url or WEB_MAIN_URL),
             )
             self._check_response(response, "parameter write")
 

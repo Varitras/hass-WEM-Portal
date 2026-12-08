@@ -1574,9 +1574,9 @@ def test_a_postback_asks_the_portal_for_a_delta_not_a_whole_page():
     Telerik delta. Three call sites spelled the same six headers out; nothing
     checked any of them.
     """
-    from custom_components.wemportal import expert_writer
+    from custom_components.wemportal import web_postback
 
-    headers = expert_writer._ajax_headers("https://www.wemportal.com/Web/Main.aspx")
+    headers = web_postback.ajax_headers("https://www.wemportal.com/Web/Main.aspx")
 
     assert headers["X-MicrosoftAjax"] == "Delta=true"
     assert headers["X-Requested-With"] == "XMLHttpRequest"

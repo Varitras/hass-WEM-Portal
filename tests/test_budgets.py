@@ -124,7 +124,9 @@ LINE_BUDGETS = {
     # And by 27 for refusing a word two options answer to, and for keeping
     # a number off the word lookup.
     # And by 14 for saying a failing expert read once per id and reason.
-    "expert_writer.py": 1970,
+    # Down to 1874 when the async postback protocol moved to web_postback.py,
+    # which the scraper shares.
+    "expert_writer.py": 1874,
 }
 
 # SonarSource's own default. Above it, a function is one somebody has to

@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- In the `web` and `both` modes, values read from the web page could lag
+  behind the device: the page was read before the portal had fetched the
+  current values. A scrape now waits until the portal has them, which adds
+  a few seconds and a few requests to each scrape.
+
 ## [1.16.0] – 2026-12-02
 
 The stable release of the 1.16.0 line: everything from the prereleases
