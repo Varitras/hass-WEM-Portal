@@ -411,12 +411,12 @@ class WemPortalApi(
         # is reported once and once when it answers again (see utils).
         self._reported_failures: dict[str, str] = {}
         self.scraping_mapper = {}
-        # The two gates on statistics and programmes. Here rather than on the account state, so
-        # they are forgotten by the same reload that forgets the readings
-        # they guard - see the note in models.AccountState for why keeping
-        # them was worse. "Never fetched" is None and a missing key, never
-        # zero: on the monotonic clock these are read on, zero is the moment
-        # the machine booted.
+        # The two gates on statistics and programmes. Here rather than on
+        # the account state, so they are forgotten by the same reload that
+        # forgets the readings they guard - see the note in
+        # models.AccountState for why keeping them was worse. "Never
+        # fetched" is None and a missing key, never zero: on the monotonic
+        # clock these are read on, zero is the moment the machine booted.
         self.last_statistics_fetch: float | None = None
         self._last_circuit_times_fetch: dict[tuple[Any, ...], float] = {}
         # In-memory cookie cache shared by the short-lived expert clients,

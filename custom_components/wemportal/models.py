@@ -157,8 +157,7 @@ class HeavyFetchTurns:
     The daily parameter re-read, the weekly programmes and the statistics
     each cost a burst, and their guards - hourly or as chosen, daily - line up
     and then stay lined up, so every hour's extra traffic left inside one
-    minute. One
-    kind per cycle; the others stay due and take the next.
+    minute. One kind per cycle; the others stay due and take the next.
 
     The kinds turned away queue up, oldest first, and only the head of the
     queue may take the next turn. Anything less was not fair: first come,

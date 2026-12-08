@@ -266,7 +266,8 @@ The integration is built around that:
 - A web scrape waits until the portal has fetched the device's current values:
   it asks every 2 seconds until the portal says they are there, at most six
   times (four on a tested installation). With the two requests for the page
-  itself, a scrape is up to eight requests, ten with a fresh login.
+  itself, a scrape is up to eight requests, ten with a fresh login, and a
+  few more when a kept session has run out and the scrape logs in again.
 - Parameter lists are discovered once and re-read daily, not every cycle.
 - Weekly programmes refresh hourly, statistics hourly unless
   `statistics_interval` says otherwise. After a start both
