@@ -6,6 +6,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.17.0b2] – 2026-12-12
+
+A second beta of 1.17.0. The daily energy statistics no longer record
+negative energy when the heating system's counter starts again during the
+day, and the last part of each day is no longer lost.
+
 ### Fixed
 
 - Energy statistics (`api` and `both` modes): when the heating system's
@@ -23,6 +29,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Energy statistics: a day's value no longer goes down when the portal
   corrects it slightly downwards; the sensor keeps the higher value, so
   Home Assistant records no negative energy.
+- Energy statistics: a value the portal sends as "--", a negative value and
+  a day dated after tomorrow are ignored; the sensor keeps its last value.
 - Energy statistics: the integration now keeps what it needs for this in a
   file of its own in Home Assistant's storage. If that file cannot be read,
   the integration does not start and Home Assistant retries later, because

@@ -17,5 +17,5 @@
     "curl_cffi>=0.15.0",
     "lxml>=6.1.0"
   ],
-  "version": "1.17.0b1"
+  "version": "1.17.0b2"
 }
