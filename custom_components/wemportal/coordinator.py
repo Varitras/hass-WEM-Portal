@@ -69,6 +69,9 @@ MODULES_STORAGE_VERSION = 1
 # (see get_scraper_device_store()). Just a bare string value.
 SCRAPER_DEVICE_STORAGE_VERSION = 1
 
+# On-disk format of the statistics groups' day cycles.
+STATISTICS_STORAGE_VERSION = 1
+
 # A safety cap on how long the coordinator will ever wait between retries
 # after repeated failures (see the backoff logic in _async_update_data).
 MAX_BACKOFF_SECONDS = 6 * 3600  # 6 hours
@@ -185,6 +188,11 @@ def corrupt_scraper_device_copies(store: Store[Any]) -> list[str]:
     """What Home Assistant moved aside as `<file>.corrupt.<time>` because it
     could not decode it. Reads the disk: for the executor."""
     return glob.glob(f"{glob.escape(store.path)}.corrupt.*")
+
+
+def get_statistics_store(hass: HomeAssistant, entry_id: str) -> Store[Any]:
+    """Return the Store of the statistics groups' day cycles."""
+    return Store(hass, STATISTICS_STORAGE_VERSION, f"{DOMAIN}_{entry_id}_statistics")
 
 
 async def async_remove_scraper_device_store(hass: HomeAssistant, entry_id: str) -> None:
@@ -316,6 +324,8 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
         # is not rewritten on every successful cycle (~288 writes a day at a
         # five-minute interval, for data that changes almost never).
         self._saved_modules_snapshot: dict[str, Any] | None = None
+        self._statistics_store = get_statistics_store(hass, config_entry.entry_id)
+        self._saved_statistics: dict[str, Any] | None = None
         # Held for the duration of a store write, and taken by the unload
         # before it lets go. The gate below decides whether a save may START;
         # the write itself is asynchronous, so a removal or a reload landing
@@ -439,6 +449,21 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
             self._saved_modules_snapshot = serialized
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("Could not persist WEM Portal module cache: %s", exc)
+
+    async def _async_save_statistics_cycles(self) -> None:
+        """Persist the statistics groups' day cycles, before the listeners
+        publish what they produced: a restart must never find them older than
+        what Home Assistant was shown. A warning when it fails, not the debug
+        line of the caches above - a restart then starts the day at midnight
+        again, and a cycle begun by a reset is counted twice."""
+        snapshot = self.api.statistics_cycles_snapshot()
+        if snapshot == self._saved_statistics or not self._owns_its_entry():
+            return
+        try:
+            await self._save_under_store_lock(self._statistics_store, snapshot)
+            self._saved_statistics = snapshot
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.warning("Could not save the energy statistics' day cycles: %s", exc)
 
     async def async_persist_rescan(self) -> None:
         """Write the module cache to disk after a rescan marked it due.
@@ -872,3 +897,4 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
                 # Both saves are idempotent and skip an unchanged snapshot.
                 await self._async_save_modules_cache()
                 await self._async_save_scraper_device_id()
+                await self._async_save_statistics_cycles()

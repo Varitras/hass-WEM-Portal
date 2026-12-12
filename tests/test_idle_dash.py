@@ -29,6 +29,7 @@ def _sensor(data, key):
         data={DEVICE: data},
         api=types.SimpleNamespace(api_version="2.0", modules={}),
         last_update_success=True,
+        num_failed=0,
         async_add_listener=lambda *_args, **_kwargs: None,
     )
     sensor = WemPortalSensor(
@@ -179,7 +180,8 @@ def test_a_statistics_energy_counter_with_a_dash_is_not_reset():
     """The statistics rows state their class themselves, as the plain text
     Home Assistant also accepts, and the counter check compared it by
     identity with the enum member - never the same object, so a "--" there
-    read 0 on the energy dashboard's own counter."""
+    read 0 on the energy dashboard's own counter. A group whose entry has
+    no day is the one that still passes the portal's text through."""
     from custom_components.wemportal.wemportalapi import WemPortalApi
 
     api = WemPortalApi(USER, "secret")
@@ -188,13 +190,36 @@ def test_a_statistics_energy_counter_with_a_dash_is_not_reset():
         DEVICE,
         1,
         "Heating Energy Yield",
-        {"Unit": "kWh", "Values": [{"Date": "2026-10-04T00:00:00", "Value": "--"}]},
+        {"Unit": "kWh", "Values": [{"Value": "--"}]},
     )
     key = f"{DEVICE}-Energy_1"
     assert key in api.data[DEVICE], "the control case stored no statistics row"
     sensor = _sensor(api.data[DEVICE], key)
 
     assert sensor.native_value is None
+
+
+def test_a_statistics_energy_counter_with_a_dash_is_not_reset_within_its_cycle():
+    """The dated statistics rows no longer pass the portal's text through,
+    but a `total` row is still a counter to the sensor: a "--" in one, from
+    whichever reader, must not read 0 - a fall to zero inside its cycle."""
+    from datetime import datetime
+
+    from custom_components.wemportal.models import Reading
+
+    key = f"{DEVICE}-Energy_1"
+    data = {
+        key: Reading(
+            value="--",
+            unit="kWh",
+            platform="sensor",
+            device_class="energy",
+            state_class="total",
+            last_reset=datetime(2026, 10, 4),
+        )
+    }
+
+    assert _sensor(data, key).native_value is None
 
 
 def test_an_idle_number_reads_zero():
@@ -220,6 +245,7 @@ def test_an_idle_number_reads_zero():
         data={DEVICE: data},
         api=types.SimpleNamespace(api_version="2.0", modules={}),
         last_update_success=True,
+        num_failed=0,
         async_add_listener=lambda *_args, **_kwargs: None,
     )
     number = WemPortalNumber(

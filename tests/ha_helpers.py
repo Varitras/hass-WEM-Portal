@@ -10,10 +10,26 @@ both until the declared minimum reaches 2026.11.
 
 try:
     from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+    from pytest_homeassistant.components.recorder.common import (
+        async_wait_recording_done,
+        do_adhoc_statistics,
+        statistics_during_period,
+    )
 except ImportError:
     from pytest_homeassistant_custom_component.common import (
         MockConfigEntry,
         async_fire_time_changed,
     )
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+        do_adhoc_statistics,
+        statistics_during_period,
+    )
 
-__all__ = ["MockConfigEntry", "async_fire_time_changed"]
+__all__ = [
+    "MockConfigEntry",
+    "async_fire_time_changed",
+    "async_wait_recording_done",
+    "do_adhoc_statistics",
+    "statistics_during_period",
+]

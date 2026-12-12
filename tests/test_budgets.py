@@ -116,7 +116,9 @@ LINE_BUDGETS = {
     # models.py.
     # And by 8 for reading the statistics interval from the options, held
     # between the floor and ceiling every interval shares.
-    "wemportalapi.py": 2357,
+    # And by 2 for each statistics group's day cycle and the lock its store
+    # snapshot takes, created with the instance they belong to.
+    "wemportalapi.py": 2359,
     # Lowered from 2447: the expert number entity (the Home Assistant view
     # half) moved to expert_number.py, leaving the protocol client here.
     # And by 12 for keeping a reused session only once it reached the

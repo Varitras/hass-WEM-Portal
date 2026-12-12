@@ -7,6 +7,7 @@ import logging
 import json
 import math
 import re
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -14,7 +15,10 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
 )
-from homeassistant.components.sensor.const import NON_NUMERIC_DEVICE_CLASSES
+from homeassistant.components.sensor.const import (
+    ATTR_LAST_RESET,
+    NON_NUMERIC_DEVICE_CLASSES,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_USERNAME,
@@ -23,6 +27,7 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -536,6 +541,13 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
         whatever unit was last recorded, avoiding that.
         """
         await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        last_reset_shown = None
+        if last_state is not None:
+            last_reset_shown = dt_util.parse_datetime(
+                str(last_state.attributes.get(ATTR_LAST_RESET))
+            )
+        self._open_with_the_closing(last_reset_shown)
         if self._attr_native_unit_of_measurement not in (None, ""):
             return
         # From the row, not the value already decided: a "--" became 0
@@ -557,6 +569,35 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
             self._attr_native_unit_of_measurement,
             self._label,
         )
+
+    def _open_with_the_closing(self, last_reset_shown: datetime | None) -> None:
+        """Start from the final value of a statistics day that ended before
+        this sensor was added - after a restart they are added only after the
+        first read, and what the day gained since its last state is lost
+        otherwise.
+
+        Only where Home Assistant was last shown that very cycle: a sensor
+        added again after it showed the new day would step back a cycle, and
+        a cycle change is counted from zero - the old day a second time.
+        """
+        row = self._coordinator_row()
+        if row is None or row.closing is None:
+            return
+        if row.closing.last_reset != last_reset_shown:
+            return
+        self._attr_last_reset = row.closing.last_reset
+        self._attr_native_value = row.closing.value
+
+    def _publish_the_closing(self, row: Reading) -> None:
+        """Write the final value of the day that just ended, under its own
+        cycle, before the new day's. Only while this sensor still shows that
+        cycle - once the new day is out, the same state again would be a
+        cycle change backwards."""
+        closing = row.closing
+        if closing is None or closing.last_reset != self._attr_last_reset:
+            return
+        self._attr_native_value = closing.value
+        self.async_write_ha_state()
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -615,9 +656,13 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
         self._attr_native_unit_of_measurement = kept_unit(
             unit, self._attr_native_unit_of_measurement
         )
-        # A new day of a statistics group is a new cycle, whatever the
-        # size of its value - see statistics._start_of_the_day.
-        self._attr_last_reset = row.last_reset
+        # Only while available: a state written unavailable carries no
+        # value, and the closing it took the place of would be lost.
+        if self.available:
+            self._publish_the_closing(row)
+            # A new day of a statistics group is a new cycle, whatever the
+            # size of its value - see statistics._start_of_the_day.
+            self._attr_last_reset = row.last_reset
         self._attr_native_value = self._validated_native_value(value, unit)
 
         _LOGGER.debug(

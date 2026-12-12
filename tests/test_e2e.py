@@ -687,7 +687,9 @@ async def test_removing_the_entry_deletes_its_stores_and_account_memory(
     entry = await _setup(hass, _entry(hass))
     modules_key = f"{DOMAIN}_{entry.entry_id}_modules"
     scraper_key = f"{DOMAIN}_{entry.entry_id}_scraper_device"
+    statistics_key = f"{DOMAIN}_{entry.entry_id}_statistics"
     hass_storage[modules_key] = {"version": 1, "key": modules_key, "data": {}}
+    hass_storage[statistics_key] = {"version": 1, "key": statistics_key, "data": {}}
     hass_storage[scraper_key] = {"version": 1, "key": scraper_key, "data": "1234"}
     # Remembered state that a plain unload deliberately KEEPS (unlike the
     # auth streak, which unload already clears - asserting on that would
@@ -707,6 +709,7 @@ async def test_removing_the_entry_deletes_its_stores_and_account_memory(
 
     assert modules_key not in hass_storage, "the module cache survived removal"
     assert scraper_key not in hass_storage, "the scraper device id survived removal"
+    assert statistics_key not in hass_storage, "the day cycles survived removal"
     assert "some row" not in account_state(USER).duplicate_rows_reported, (
         "the removed account's memory was kept"
     )
@@ -716,6 +719,81 @@ async def test_removing_the_entry_deletes_its_stores_and_account_memory(
     ) not in issue_registry.async_get(hass).issues, (
         "a repair issue outlived the entry it belongs to"
     )
+
+
+SAVED_CYCLES = {
+    "1234-Energy_2": {
+        "day": "2026-10-06T00:00:00+02:00",
+        "started": "2026-10-06T10:10:00+02:00",
+        "value": 0.4,
+        "fell_at": None,
+    }
+}
+
+
+async def test_the_day_cycles_a_restart_finds_are_the_ones_saved(hass, hass_storage):
+    """Without them the first read after a restart starts the day at midnight
+    again, and a cycle begun by a reset is counted a second time."""
+    entry = _entry(hass)
+    key = f"{DOMAIN}_{entry.entry_id}_statistics"
+    hass_storage[key] = {"version": 1, "key": key, "data": SAVED_CYCLES}
+
+    await _setup(hass, entry)
+
+    api = entry.runtime_data.coordinator.api
+    assert api.statistics_cycles_snapshot() == SAVED_CYCLES
+
+
+async def test_the_day_cycles_are_saved_before_their_readings_are_shown(
+    hass, hass_storage
+):
+    """Saved after the listeners, a crash in between leaves a restart with a
+    cycle older than what Home Assistant was shown - a cycle change backwards
+    to it, counted from zero."""
+    entry = await _setup(hass, _entry(hass))
+    coordinator = entry.runtime_data.coordinator
+    key = f"{DOMAIN}_{entry.entry_id}_statistics"
+    coordinator.api.restore_statistics_cycles(SAVED_CYCLES)
+    seen_when_shown = []
+    coordinator.async_add_listener(
+        lambda: seen_when_shown.append(hass_storage.get(key, {}).get("data"))
+    )
+
+    await coordinator.async_refresh()
+
+    assert seen_when_shown and seen_when_shown[0] == SAVED_CYCLES
+
+
+async def test_a_failed_save_of_the_day_cycles_is_a_warning(hass, caplog):
+    entry = await _setup(hass, _entry(hass))
+    coordinator = entry.runtime_data.coordinator
+    coordinator.api.restore_statistics_cycles(SAVED_CYCLES)
+
+    async def refuse(_data):
+        raise OSError("disk full")
+
+    coordinator._statistics_store.async_save = refuse
+    with caplog.at_level(logging.WARNING):
+        await coordinator.async_refresh()
+
+    assert "day cycles" in caplog.text
+
+
+async def test_an_unreadable_day_cycles_file_is_a_warning(hass, caplog):
+    from unittest.mock import patch as mock_patch
+
+    async def broken(_self):
+        raise ValueError("not json")
+
+    with (
+        mock_patch("homeassistant.helpers.storage.Store.async_load", broken),
+        caplog.at_level(logging.WARNING),
+    ):
+        entry = _entry(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert "day cycles" in caplog.text
 
 
 async def test_a_reload_drops_expert_entities_whose_slot_is_gone(hass):

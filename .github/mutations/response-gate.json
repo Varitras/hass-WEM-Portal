@@ -163,8 +163,8 @@
   {
     "label": "stats: never inventing a zero must be frozen",
     "path": "custom_components/wemportal/statistics.py",
-    "old": "                    \"skipping instead of reporting 0.\",\n                    group_id,\n                )\n                return",
-    "new": "                    \"skipping instead of reporting 0.\",\n                    group_id,\n                )\n                current_value = 0.0",
+    "old": "                \"Statistics group %s has no value yet; skipping instead of reporting 0.\",\n                group_id,\n            )\n            return\n",
+    "new": "                \"Statistics group %s has no value yet; skipping instead of reporting 0.\",\n                group_id,\n            )\n            cycle = DayCycle(day=day_started, started=day_started, value=0.0)\n",
     "tests": "statistics_output_is_unchanged"
   },
   {
@@ -191,7 +191,7 @@
   {
     "label": "stats: the sensor attributes must be frozen",
     "path": "custom_components/wemportal/statistics.py",
-    "old": "            state_class=_state_class_for(day_started),",
+    "old": "            state_class=_state_class_for(cycle.started),",
     "new": "            state_class=SensorStateClass.TOTAL_INCREASING,",
     "tests": "statistics_output_is_unchanged"
   },
@@ -5288,8 +5288,8 @@
   {
     "label": "sensor: the value decided before the unit it comes with is taken",
     "path": "custom_components/wemportal/sensor.py",
-    "old": "        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # A new day of a statistics group is a new cycle, whatever the\n        # size of its value - see statistics._start_of_the_day.\n        self._attr_last_reset = row.last_reset\n        self._attr_native_value = self._validated_native_value(value, unit)\n",
-    "new": "        self._attr_native_value = self._validated_native_value(value, unit)\n        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # A new day of a statistics group is a new cycle, whatever the\n        # size of its value - see statistics._start_of_the_day.\n        self._attr_last_reset = row.last_reset\n",
+    "old": "        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # Only while available: a state written unavailable carries no\n        # value, and the closing it took the place of would be lost.\n        if self.available:\n            self._publish_the_closing(row)\n            # A new day of a statistics group is a new cycle, whatever the\n            # size of its value - see statistics._start_of_the_day.\n            self._attr_last_reset = row.last_reset\n        self._attr_native_value = self._validated_native_value(value, unit)\n",
+    "new": "        self._attr_native_value = self._validated_native_value(value, unit)\n        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # Only while available: a state written unavailable carries no\n        # value, and the closing it took the place of would be lost.\n        if self.available:\n            self._publish_the_closing(row)\n            # A new day of a statistics group is a new cycle, whatever the\n            # size of its value - see statistics._start_of_the_day.\n            self._attr_last_reset = row.last_reset\n",
     "tests": "unit_first_arrives_with_a_dash_is_not_reset"
   },
   {
@@ -5491,16 +5491,9 @@
   {
     "label": "statistics: a day's energy published without the day it belongs to",
     "path": "custom_components/wemportal/statistics.py",
-    "old": "            last_reset=day_started,\n",
+    "old": "            last_reset=cycle.started,\n",
     "new": "",
     "tests": "day_of_the_same_size_as_the_last_still_starts_a_new_cycle"
-  },
-  {
-    "label": "statistics: the kept value carried over without its day",
-    "path": "custom_components/wemportal/statistics.py",
-    "old": "                day_started = old_sensor.last_reset\n",
-    "new": "",
-    "tests": "cycle_without_any_value_keeps_the_day_it_kept_the_value_of"
   },
   {
     "label": "sensor: a new day of a statistics group not taken on update",
@@ -7188,5 +7181,145 @@
     "old": "        self.cookie = {}\n        self.session.cookies.clear()\n",
     "new": "        self.cookie = {}\n",
     "tests": "mid_poll_is_not_handed_back"
+  },
+  {
+    "label": "statistics: a fall told by a looser ratio than Home Assistant's",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "STATISTICS_RESET_RATIO: Final = 0.9\n",
+    "new": "STATISTICS_RESET_RATIO: Final = 0.89\n",
+    "tests": "fall_is_one_below_ninety_percent_of_the_value_shown"
+  },
+  {
+    "label": "statistics: a fall believed before half an hour",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "STATISTICS_RESET_CONFIRM_SECONDS: Final = 1800\n",
+    "new": "STATISTICS_RESET_CONFIRM_SECONDS: Final = 1700\n",
+    "tests": "fall_is_believed_only_half_an_hour_after_it_was_seen"
+  },
+  {
+    "label": "statistics: a smaller value within the day published",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "    if value >= STATISTICS_RESET_RATIO * cycle.value:\n        return replace(cycle, fell_at=None)\n",
+    "new": "    if value >= STATISTICS_RESET_RATIO * cycle.value:\n        return replace(cycle, value=value, fell_at=None)\n",
+    "tests": "smaller_value_within_the_day_is_held_not_booked_negative"
+  },
+  {
+    "label": "statistics: a reset counted from the read that believed it",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "    return DayCycle(day=cycle.day, started=cycle.fell_at, value=value)\n",
+    "new": "    return DayCycle(day=cycle.day, started=now, value=value)\n",
+    "tests": "counter_reset_in_the_middle_of_the_day_starts_a_new_cycle"
+  },
+  {
+    "label": "statistics: a fall believed at once",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "    if cycle.fell_at is None:\n        return replace(cycle, fell_at=now)\n",
+    "new": "    if cycle.fell_at is None:\n        return DayCycle(day=cycle.day, started=now, value=value)\n",
+    "tests": "value_wrong_for_one_read_does_not_start_a_cycle"
+  },
+  {
+    "label": "statistics: a portal stepping back a day taken as a new one",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "    if day < cycle.day:\n        return cycle, None\n",
+    "new": "",
+    "tests": "portal_stepping_back_a_day_keeps_the_cycle"
+  },
+  {
+    "label": "statistics: a final value below the one shown closes the day",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "    if final is not None and final > cycle.value:\n",
+    "new": "    if final is not None:\n",
+    "tests": "final_value_below_the_last_published_one_is_not_published"
+  },
+  {
+    "label": "statistics: the closing under midnight instead of its cycle",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "        closing = CycleEnd(final, cycle.started)\n",
+    "new": "        closing = CycleEnd(final, cycle.day)\n",
+    "tests": "closing_carries_the_old_cycles_reset"
+  },
+  {
+    "label": "statistics: a pending fall carried into the new day",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "    return DayCycle(day=day, started=day, value=value), closing\n",
+    "new": "    return replace(cycle, day=day, started=day, value=value), closing\n",
+    "tests": "fall_still_unconfirmed_at_the_day_change_is_dropped"
+  },
+  {
+    "label": "statistics: a cycle written outside the snapshot's lock",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "        with self._statistics_lock:\n            cycle = self._statistics_cycles.get(key)\n",
+    "new": "        if True:\n            cycle = self._statistics_cycles.get(key)\n",
+    "tests": "snapshot_waits_for_a_read_still_writing_its_cycle"
+  },
+  {
+    "label": "statistics: the portal's dash read as 0",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "    except ValueError:\n        return None\n    return number if math.isfinite(number) else None\n",
+    "new": "    except ValueError:\n        return 0.0\n    return number if math.isfinite(number) else None\n",
+    "tests": "portals_dash_keeps_the_cycle_and_is_no_fall"
+  },
+  {
+    "label": "statistics: a restart forgets the saved cycles",
+    "path": "custom_components/wemportal/statistics.py",
+    "old": "                if cycle is not None:\n                    self._statistics_cycles[str(key)] = cycle\n",
+    "new": "                if cycle is not None:\n                    pass\n",
+    "tests": "cycle_survives_a_restart"
+  },
+  {
+    "label": "sensor: the closing written again after the new day",
+    "path": "custom_components/wemportal/sensor.py",
+    "old": "        if closing is None or closing.last_reset != self._attr_last_reset:\n",
+    "new": "        if closing is None:\n",
+    "tests": "old_days_final_value_is_published_once"
+  },
+  {
+    "label": "sensor: the closing never written",
+    "path": "custom_components/wemportal/sensor.py",
+    "old": "            self._publish_the_closing(row)\n",
+    "new": "",
+    "tests": "day_change_publishes_the_old_days_final_value_first or recorder_counts_the_true_energy"
+  },
+  {
+    "label": "sensor: the closing written while unavailable",
+    "path": "custom_components/wemportal/sensor.py",
+    "old": "        if self.available:\n            self._publish_the_closing(row)\n",
+    "new": "        if True:\n            self._publish_the_closing(row)\n",
+    "tests": "final_value_waits_while_the_sensor_is_unavailable"
+  },
+  {
+    "label": "sensor: a re-added sensor opening a cycle it already left",
+    "path": "custom_components/wemportal/sensor.py",
+    "old": "        if row.closing.last_reset != last_reset_shown:\n            return\n",
+    "new": "",
+    "tests": "entity_that_already_showed_the_new_day_does_not_start_old"
+  },
+  {
+    "label": "coordinator: the day cycles never saved",
+    "path": "custom_components/wemportal/coordinator.py",
+    "old": "                await self._async_save_statistics_cycles()\n",
+    "new": "",
+    "tests": "day_cycles_are_saved_before_their_readings_are_shown"
+  },
+  {
+    "label": "coordinator: a failed save of the day cycles kept quiet",
+    "path": "custom_components/wemportal/coordinator.py",
+    "old": "            _LOGGER.warning(\"Could not save the energy statistics' day cycles: %s\", exc)\n",
+    "new": "            _LOGGER.debug(\"Could not save the energy statistics' day cycles: %s\", exc)\n",
+    "tests": "failed_save_of_the_day_cycles_is_a_warning"
+  },
+  {
+    "label": "setup: the saved day cycles never loaded",
+    "path": "custom_components/wemportal/__init__.py",
+    "old": "    api.restore_statistics_cycles(await _load_statistics_cycles(hass, entry))\n",
+    "new": "",
+    "tests": "day_cycles_a_restart_finds_are_the_ones_saved"
+  },
+  {
+    "label": "removal: the day cycles left behind",
+    "path": "custom_components/wemportal/__init__.py",
+    "old": "    await get_statistics_store(hass, config_entry.entry_id).async_remove()\n",
+    "new": "",
+    "tests": "removing_the_entry_deletes_its_stores_and_account_memory"
   }
 ]

@@ -140,6 +140,12 @@ Each statistics group - consumption, heat output - is an energy sensor
 holding the current day's total (state class `total`, starting again at
 midnight), ready for the Energy Dashboard. They are read once an hour, or as often
 as `statistics_interval` says; each read is several requests per device.
+Within a day the value never goes down. If the heating system's counter
+drops below 90 % of the value shown and still is half an hour later, a new
+count starts from that point (a counter reset, for example after a power
+cut). At the day change, the old day's final value is published before the
+new day's, so the last part of the day is not lost; the Energy Dashboard
+shows it early in the new day, at the first read that sees the new day.
 
 ---
 
