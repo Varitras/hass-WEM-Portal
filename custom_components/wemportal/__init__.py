@@ -44,11 +44,12 @@ from .coordinator import (
     WemPortalDataUpdateCoordinator,
     another_entry_shares_this_account,
     async_remove_scraper_device_store,
-    corrupt_scraper_device_copies,
+    corrupt_copies,
     forget_account_state_if_last_entry,
     forget_auth_failures,
     get_modules_store,
     get_scraper_device_store,
+    async_remove_statistics_store,
 )
 from .exceptions import ExpertOperationAborted, ForbiddenError, ValueNotOffered
 from .migration import (
@@ -175,6 +176,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: WemPortalConfigEntry) ->
     coordinator = WemPortalDataUpdateCoordinator(
         hass, api, entry, timedelta(seconds=update_interval)
     )
+    await coordinator.async_load_statistics_cycles()
 
     try:
         await coordinator.async_config_entry_first_refresh()
@@ -344,9 +346,7 @@ async def _load_scraper_device_id(
         ) from exc
     if scraper_device_id is not None:
         return scraper_device_id
-    if uses_the_id and await hass.async_add_executor_job(
-        corrupt_scraper_device_copies, store
-    ):
+    if uses_the_id and await hass.async_add_executor_job(corrupt_copies, store):
         raise ConfigEntryNotReady(
             "The stored scraper device id was corrupt and has been moved aside. "
             "Restore a backup, or delete the .corrupt file to let the id be "
@@ -844,5 +844,6 @@ async def async_remove_entry(
     """
     await get_modules_store(hass, config_entry.entry_id).async_remove()
     await async_remove_scraper_device_store(hass, config_entry.entry_id)
+    await async_remove_statistics_store(hass, config_entry.entry_id)
     _async_delete_entry_issues(hass, config_entry.entry_id)
     forget_account_state_if_last_entry(hass, config_entry)

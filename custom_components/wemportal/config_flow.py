@@ -49,6 +49,7 @@ from .exceptions import (
 )
 from .coordinator import (
     async_remove_scraper_device_store,
+    async_remove_statistics_store,
     forget_account_state_if_last_entry,
     forget_auth_failures,
     get_modules_store,
@@ -374,8 +375,9 @@ class WemPortalConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _forget_the_old_installation(self, entry) -> bool:
         """Drop what the entry kept on disk for the login it is leaving.
 
-        The module list and the scraped readings' device id are per entry, but
-        they describe the installation behind the old login. After a move to
+        The module list, the scraped readings' device id and the statistics'
+        day cycles are per entry, but they describe the installation behind
+        the old login. After a move to
         another installation, the new one would start on the old one's
         modules and, in web mode, file its scraped readings under the old
         one's device.
@@ -395,6 +397,7 @@ class WemPortalConfigFlow(ConfigFlow, domain=DOMAIN):
             return False
         await get_modules_store(self.hass, entry.entry_id).async_remove()
         await async_remove_scraper_device_store(self.hass, entry.entry_id)
+        await async_remove_statistics_store(self.hass, entry.entry_id)
         # Keyed by the account, not the entry: an older duplicate entry of
         # the account being left may still be loaded and still need it.
         forget_account_state_if_last_entry(self.hass, entry)

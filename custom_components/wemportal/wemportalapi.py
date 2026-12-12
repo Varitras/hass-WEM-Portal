@@ -43,7 +43,7 @@ from .models import (
 )
 from .schedule import WemPortalSchedule
 from .discovery import PARAMETER_REDISCOVERY_RETRY_SECONDS, WemPortalDiscovery
-from .statistics import WemPortalStatistics, is_statistics_row
+from .statistics import DayCycle, WemPortalStatistics, is_statistics_row
 from .transport import WemPortalTransport
 from .exceptions import (
     ApiBusyError,
@@ -418,6 +418,8 @@ class WemPortalApi(
         # fetched" is None and a missing key, never zero: on the monotonic
         # clock these are read on, zero is the moment the machine booted.
         self.last_statistics_fetch: float | None = None
+        self._statistics_cycles: dict[str, DayCycle] = {}
+        self._statistics_lock = threading.Lock()
         self._last_circuit_times_fetch: dict[tuple[Any, ...], float] = {}
         # In-memory cookie cache shared by the short-lived expert clients,
         # so they can continue an existing web session instead of logging in

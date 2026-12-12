@@ -400,6 +400,7 @@ async def test_a_poll_that_outlives_the_entry_does_not_rebuild_its_stores(
     coordinator = entry.runtime_data.coordinator
     modules_key = f"{DOMAIN}_{entry.entry_id}_modules"
     scraper_key = f"{DOMAIN}_{entry.entry_id}_scraper_device"
+    statistics_key = f"{DOMAIN}_{entry.entry_id}_statistics"
     coordinator.api.modules = {"1234": {(0, 1): {"Name": "Heat pump"}}}
 
     await hass.config_entries.async_remove(entry.entry_id)
@@ -407,14 +408,19 @@ async def test_a_poll_that_outlives_the_entry_does_not_rebuild_its_stores(
     assert modules_key not in hass_storage, "the removal itself did not clean up"
 
     # The tail of the cycle that was still running, arriving now.
+    coordinator.api.restore_statistics_cycles(SAVED_CYCLES)
     await coordinator._async_save_modules_cache()
     await coordinator._async_save_scraper_device_id()
+    await coordinator._async_save_statistics_cycles()
 
     assert modules_key not in hass_storage, (
         "a cycle outliving its entry wrote the module cache back"
     )
     assert scraper_key not in hass_storage, (
         "a cycle outliving its entry wrote the scraper device id back"
+    )
+    assert statistics_key not in hass_storage, (
+        "a cycle outliving its entry wrote the day cycles back"
     )
 
 
@@ -432,15 +438,22 @@ async def test_a_poll_finishing_during_the_unload_does_not_write(hass, hass_stor
     entry = await _setup(hass, _entry(hass))
     coordinator = entry.runtime_data.coordinator
     modules_key = f"{DOMAIN}_{entry.entry_id}_modules"
+    statistics_key = f"{DOMAIN}_{entry.entry_id}_statistics"
     hass_storage.pop(modules_key, None)
+    hass_storage.pop(statistics_key, None)
     coordinator.api.modules = {"1234": {(0, 1): {"Name": "Heat pump"}}}
+    coordinator.api.restore_statistics_cycles(SAVED_CYCLES)
     # Exactly what async_unload_entry does before the platforms come down.
     entry.runtime_data.begin_unload()
 
     await coordinator._async_save_modules_cache()
+    await coordinator._async_save_statistics_cycles()
 
     assert modules_key not in hass_storage, (
         "a cycle finishing mid-teardown wrote a store the unload is taking down"
+    )
+    assert statistics_key not in hass_storage, (
+        "a cycle finishing mid-teardown wrote the day cycles the unload is taking down"
     )
 
 
@@ -457,14 +470,21 @@ async def test_a_coordinator_unloaded_once_does_not_own_the_next_setup(
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     modules_key = f"{DOMAIN}_{entry.entry_id}_modules"
+    statistics_key = f"{DOMAIN}_{entry.entry_id}_statistics"
     hass_storage.pop(modules_key, None)
+    hass_storage.pop(statistics_key, None)
+    old.api.restore_statistics_cycles(SAVED_CYCLES)
     entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
 
     await old._async_save_modules_cache()
+    await old._async_save_statistics_cycles()
     await hass.async_block_till_done()
 
     assert modules_key not in hass_storage, (
         "a coordinator already unloaded wrote into the next setup"
+    )
+    assert statistics_key not in hass_storage, (
+        "a coordinator already unloaded wrote its day cycles into the next setup"
     )
 
 
@@ -564,10 +584,19 @@ def _prepare_scraper_id_save(coordinator, slow_disk):
     return coordinator._async_save_scraper_device_id()
 
 
+def _prepare_statistics_save(coordinator, slow_disk):
+    """A day-cycles save on the (slow) disk, holding the store lock - the
+    third writer the barrier has to cover."""
+    coordinator.api.restore_statistics_cycles(SAVED_CYCLES)
+    coordinator._saved_statistics = None
+    coordinator._statistics_store.async_save = slow_disk
+    return coordinator._async_save_statistics_cycles()
+
+
 @pytest.mark.parametrize(
     "prepare_save",
-    [_prepare_module_cache_save, _prepare_scraper_id_save],
-    ids=["module-cache", "scraper-device-id"],
+    [_prepare_module_cache_save, _prepare_scraper_id_save, _prepare_statistics_save],
+    ids=["module-cache", "scraper-device-id", "statistics-day-cycles"],
 )
 async def test_a_store_write_in_flight_blocks_the_unload_gate(hass, prepare_save):
     """The gate the unload awaits must not return while a save holds the lock.
@@ -687,7 +716,9 @@ async def test_removing_the_entry_deletes_its_stores_and_account_memory(
     entry = await _setup(hass, _entry(hass))
     modules_key = f"{DOMAIN}_{entry.entry_id}_modules"
     scraper_key = f"{DOMAIN}_{entry.entry_id}_scraper_device"
+    statistics_key = f"{DOMAIN}_{entry.entry_id}_statistics"
     hass_storage[modules_key] = {"version": 1, "key": modules_key, "data": {}}
+    hass_storage[statistics_key] = {"version": 1, "key": statistics_key, "data": {}}
     hass_storage[scraper_key] = {"version": 1, "key": scraper_key, "data": "1234"}
     # Remembered state that a plain unload deliberately KEEPS (unlike the
     # auth streak, which unload already clears - asserting on that would
@@ -707,6 +738,7 @@ async def test_removing_the_entry_deletes_its_stores_and_account_memory(
 
     assert modules_key not in hass_storage, "the module cache survived removal"
     assert scraper_key not in hass_storage, "the scraper device id survived removal"
+    assert statistics_key not in hass_storage, "the day cycles survived removal"
     assert "some row" not in account_state(USER).duplicate_rows_reported, (
         "the removed account's memory was kept"
     )
@@ -716,6 +748,153 @@ async def test_removing_the_entry_deletes_its_stores_and_account_memory(
     ) not in issue_registry.async_get(hass).issues, (
         "a repair issue outlived the entry it belongs to"
     )
+
+
+SAVED_CYCLES = {
+    "1234-Energy_2": {
+        "day": "2026-10-06",
+        "started": "2026-10-06T10:10:00+02:00",
+        "value": 0.4,
+        "fell_at": None,
+        "closing": None,
+    }
+}
+
+
+def _answering_statistics(monkeypatch, answer):
+    """Let every cycle read the statistics group in `answer` (a dict holding
+    the portal's response) through the real statistics path."""
+
+    def fetch(self, *_args, **_kwargs):
+        self.data.setdefault("1234", {})
+        self._store_statistics_group("1234", 2, "Hot Water", answer)
+        data = _fake_data()
+        data["1234"].update(self.data["1234"])
+        return data
+
+    monkeypatch.setattr(WemPortalApi, "fetch_data", fetch)
+
+
+def _energy_state(hass):
+    return next(
+        state
+        for state in hass.states.async_all("sensor")
+        if "last_reset" in state.attributes
+    )
+
+
+@pytest.mark.parametrize("unit", ["kWh", None])
+async def test_a_reload_across_the_day_change_starts_with_the_final_value(
+    hass, monkeypatch, freezer, unit
+):
+    """The statistics sensors come back after the reload's first read, so the
+    old day's final value has to be their first state - and stay that value
+    when the answer brings no unit and the last state's one is restored."""
+    freezer.move_to("2026-10-06T21:00:00+00:00")
+    answer = {"Unit": "kWh", "Values": [{"Date": "2026-10-06T00:00:00", "Value": 86.6}]}
+    _answering_statistics(monkeypatch, answer)
+    entry = await _setup(hass, _entry(hass))
+    first_day = _energy_state(hass)
+    assert first_day.state == "86.6"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    freezer.move_to("2026-10-06T23:30:00+00:00")
+    answer["Unit"] = unit
+    answer["Values"] = [
+        {"Date": "2026-10-06T00:00:00", "Value": 86.8},
+        {"Date": "2026-10-07T00:00:00", "Value": 0.3},
+    ]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    reopened = _energy_state(hass)
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    new_day = _energy_state(hass)
+
+    assert (reopened.state, reopened.attributes["last_reset"]) == (
+        "86.8",
+        first_day.attributes["last_reset"],
+    ), "the old day's last 0.2 kWh were lost across the reload"
+    assert new_day.state == "0.3"
+    assert new_day.attributes["last_reset"] != first_day.attributes["last_reset"]
+
+
+async def test_the_day_cycles_a_restart_finds_are_the_ones_saved(hass, hass_storage):
+    """Without them the first read after a restart starts the day at midnight
+    again, and a cycle begun by a reset is counted a second time."""
+    entry = _entry(hass)
+    key = f"{DOMAIN}_{entry.entry_id}_statistics"
+    hass_storage[key] = {"version": 1, "key": key, "data": SAVED_CYCLES}
+
+    await _setup(hass, entry)
+
+    api = entry.runtime_data.coordinator.api
+    assert api.statistics_cycles_snapshot() == SAVED_CYCLES
+
+
+async def test_the_day_cycles_are_saved_before_their_readings_are_shown(
+    hass, hass_storage
+):
+    """Saved after the listeners, a crash in between leaves a restart with a
+    cycle older than what Home Assistant was shown - a cycle change backwards
+    to it, counted from zero."""
+    entry = await _setup(hass, _entry(hass))
+    coordinator = entry.runtime_data.coordinator
+    key = f"{DOMAIN}_{entry.entry_id}_statistics"
+    coordinator.api.restore_statistics_cycles(SAVED_CYCLES)
+    seen_when_shown = []
+    coordinator.async_add_listener(
+        lambda: seen_when_shown.append(hass_storage.get(key, {}).get("data"))
+    )
+
+    await coordinator.async_refresh()
+
+    assert seen_when_shown and seen_when_shown[0] == SAVED_CYCLES
+
+
+async def test_a_failed_save_of_the_day_cycles_is_a_warning(hass, caplog):
+    entry = await _setup(hass, _entry(hass))
+    coordinator = entry.runtime_data.coordinator
+    coordinator.api.restore_statistics_cycles(SAVED_CYCLES)
+
+    async def refuse(_data):
+        raise OSError("disk full")
+
+    coordinator._statistics_store.async_save = refuse
+    with caplog.at_level(logging.WARNING):
+        await coordinator.async_refresh()
+
+    assert "day cycles" in caplog.text
+
+
+async def test_an_unreadable_day_cycles_file_stops_the_setup(hass, hass_storage):
+    """Set up without them, the first read shows each day from midnight
+    again - a new cycle to Home Assistant, which counts the day once more -
+    and whichever later start reads the file again flips it back and counts
+    it a third time. So the setup waits until the file can be read."""
+    from unittest.mock import patch as mock_patch
+
+    from homeassistant.helpers.storage import Store
+
+    entry = _entry(hass)
+    key = f"{DOMAIN}_{entry.entry_id}_statistics"
+    hass_storage[key] = {"version": 1, "key": key, "data": SAVED_CYCLES}
+    real_load = Store.async_load
+
+    async def unreadable_cycles(store):
+        if store.key == key:
+            raise OSError("read error")
+        return await real_load(store)
+
+    with mock_patch.object(Store, "async_load", unreadable_cycles):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY, (
+        "the setup went on without the day cycles it could not read"
+    )
+    assert hass_storage[key]["data"] == SAVED_CYCLES
 
 
 async def test_a_reload_drops_expert_entities_whose_slot_is_gone(hass):
@@ -4488,11 +4667,10 @@ class _MovedAsideStore:
     `.corrupt.<time>` and loading as None. A stand-in, because the test
     harness replaces the file storage with a dict and never decodes."""
 
-    def __init__(self, directory):
-        self.path = str(directory / "wemportal_entry_scraper_device")
-        self.corrupt_copy = directory / (
-            "wemportal_entry_scraper_device.corrupt.2026-10-31T00:00:00+00:00"
-        )
+    def __init__(self, directory, name="wemportal_entry_scraper_device"):
+        self.key = name
+        self.path = str(directory / name)
+        self.corrupt_copy = directory / f"{name}.corrupt.2026-10-31T00:00:00+00:00"
         self.corrupt_copy.write_text('{"version": 1, "data": "12', encoding="utf-8")
 
     async def async_load(self):
@@ -4595,6 +4773,22 @@ async def test_removing_an_entry_takes_the_corrupt_copy_with_it(
     store = _MovedAsideStore(tmp_path)
     monkeypatch.setattr(
         coordinator_module, "get_scraper_device_store", lambda *_args: store
+    )
+    entry = await _setup(hass, _entry(hass))
+
+    await hass.config_entries.async_remove(entry.entry_id)
+
+    assert not store.corrupt_copy.exists()
+
+
+async def test_removing_an_entry_takes_the_day_cycles_corrupt_copy_with_it(
+    hass, monkeypatch, tmp_path
+):
+    from custom_components.wemportal import coordinator as coordinator_module
+
+    store = _MovedAsideStore(tmp_path, "wemportal_entry_statistics")
+    monkeypatch.setattr(
+        coordinator_module, "get_statistics_store", lambda *_args: store
     )
     entry = await _setup(hass, _entry(hass))
 

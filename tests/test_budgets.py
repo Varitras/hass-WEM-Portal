@@ -116,7 +116,9 @@ LINE_BUDGETS = {
     # models.py.
     # And by 8 for reading the statistics interval from the options, held
     # between the floor and ceiling every interval shares.
-    "wemportalapi.py": 2357,
+    # And by 2 for each statistics group's day cycle and the lock its store
+    # snapshot takes, created with the instance they belong to.
+    "wemportalapi.py": 2359,
     # Lowered from 2447: the expert number entity (the Home Assistant view
     # half) moved to expert_number.py, leaving the protocol client here.
     # And by 12 for keeping a reused session only once it reached the
@@ -134,6 +136,11 @@ LINE_BUDGETS = {
     # has time for one, that a redraw holds readings, and forgetting a
     # session that ran out. How an answer reads lives in web_postback.py.
     "scraper.py": 933,
+    # Over the limit by 37 for the statistics' day cycles: a third store,
+    # loaded before the first read and refusing the setup when it cannot be
+    # read, saved before the listeners publish, removed with its corrupt
+    # copies - beside the two stores it shares the unload lock and gate with.
+    "coordinator.py": 937,
 }
 
 # SonarSource's own default. Above it, a function is one somebody has to

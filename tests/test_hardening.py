@@ -7119,6 +7119,13 @@ PRESERVED_FIELDS = frozenset(
         "_reported_failures",
         "scraping_mapper",
         "last_statistics_fetch",
+        # What each statistics group has published follows `data` too, and
+        # with more reason: a recovery that dropped it would start the day
+        # at midnight again, and a cycle begun by a reset is counted twice.
+        "_statistics_cycles",
+        # Like _api_lock: a fresh lock is an unheld one, and a read left
+        # running in its worker could write a cycle half-way into a snapshot.
+        "_statistics_lock",
         "_last_circuit_times_fetch",
         "expert_cookies",
         "spider_wait_interval",
@@ -9277,6 +9284,7 @@ def _sensor_from_row(key, row):
         data={"1234": {key: row}},
         api=types.SimpleNamespace(api_version="2.0", modules={}),
         last_update_success=True,
+        num_failed=0,
         async_add_listener=lambda *_args, **_kwargs: None,
     )
     return WemPortalSensor(

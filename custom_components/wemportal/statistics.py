@@ -10,9 +10,11 @@ freezes the exact traffic.
 """
 
 import logging
-
+import math
+import threading
 import time
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import requests
@@ -20,7 +22,7 @@ from homeassistant.components.sensor import SensorStateClass
 from homeassistant.util import dt as dt_util
 
 from .exceptions import AuthError, ForbiddenError, WemPortalError
-from .models import HeavyFetchTurns, Reading
+from .models import CycleEnd, HeavyFetchTurns, Reading
 from .translations import translate
 from .utils import (
     failure_is_new,
@@ -55,6 +57,19 @@ WEM_INVALID_PARAMETER_STATUS: Final = 3001
 # so cleanly. Reported as a failure it filled a user's error log all day.
 WEM_INSTALLATION_OFFLINE_STATUS: Final = 5001
 
+# Below this share of the value shown, a day's value has fallen - the
+# counter started again - rather than been corrected a little. Home
+# Assistant's own rule for a meter that resets.
+STATISTICS_RESET_RATIO: Final = 0.9
+# How long a fall must still show before it is believed: the first read at
+# least this long after it was seen must still find it. Wrong for one read
+# and taken as a reset, it would book the whole day before it a second time;
+# a real reset is still there half an hour later.
+STATISTICS_RESET_CONFIRM_SECONDS: Final = 1800
+# How many days past Home Assistant's today a statistics entry may be dated:
+# the portal's day may already have begun where Home Assistant's has not.
+STATISTICS_DAYS_AHEAD_ALLOWED: Final = 1
+
 
 def _statistics_key(device_id: str) -> str:
     """The bookkeeping key for one device's statistics failures."""
@@ -82,29 +97,179 @@ def is_statistics_row(device_id: str, key: str) -> bool:
     return key.startswith(statistics_row_key(device_id, ""))
 
 
-def _start_of_the_day(entry: dict[str, Any]) -> datetime | None:
-    """Midnight of the day a statistics entry reports, in Home Assistant's
-    time zone - the portal dates its days without one.
+def _portal_day(entry: dict[str, Any]) -> date | None:
+    """The calendar day a statistics entry reports.
 
     Each entry is one day's energy, not a meter reading. Home Assistant would
     read a `total_increasing` sensor as a meter and start a new cycle only on
     a drop below 90 % - and the portal does not drop at midnight: it ships
     the new day as null until it has a value, so two similar days in a row
-    booked only their difference. The day itself is the cycle."""
+    booked only their difference. The day starts a cycle; a reset within it
+    starts another - see next_cycle.
+
+    Known by its date, not by its midnight: the same day under another time
+    zone is another instant, and taken for a new day its whole value counts
+    again."""
     try:
-        day = datetime.fromisoformat(str(entry.get("Date")))
+        return datetime.fromisoformat(str(entry.get("Date"))).date()
     except ValueError:
         return None
-    return day.replace(tzinfo=dt_util.get_default_time_zone())
 
 
-def _state_class_for(day_started: datetime | None) -> str:
-    """`total` where the day is known; without it there is no cycle to name,
-    and a meter is the reading of last resort. The plain value, as a Reading
-    carries its state class - the sensor compares it by value."""
-    if day_started is None:
-        return SensorStateClass.TOTAL_INCREASING.value
-    return SensorStateClass.TOTAL.value
+def _numeric(value: Any) -> float | None:
+    """A day's energy as a number, or None where it is none - the portal's
+    "--" included, which as 0 would be a reset, and a negative one, which no
+    day's energy is."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    if not math.isfinite(number) or number < 0:
+        return None
+    return number
+
+
+def _aware(text: Any) -> datetime:
+    """A saved time, refused without its zone: one without cannot be compared
+    with the times it is checked against."""
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        raise ValueError(f"no time zone in {text!r}")
+    return moment
+
+
+@dataclass(frozen=True, slots=True)
+class DayCycle:
+    """What one statistics group has published for its portal day: the cycle
+    Home Assistant counts it in, a fall not believed yet, and the day before's
+    final value until a new day replaces it."""
+
+    day: date
+    # The last_reset published: midnight, or the time a reset was first seen.
+    started: datetime
+    # The value published. Within a cycle it never falls - a smaller one is
+    # held, because Home Assistant books every fall as negative energy.
+    value: float
+    # When a value below the reset ratio was first seen, until it is believed.
+    fell_at: datetime | None = None
+    # Kept for the whole day, not for the one read that found it: a sensor
+    # unavailable at that read still has to publish it once it is back.
+    closing: CycleEnd | None = None
+
+    def as_saved(self) -> dict[str, Any]:
+        """The cycle in the form the store keeps."""
+        closing = None
+        if self.closing is not None:
+            closing = {
+                "value": self.closing.value,
+                "last_reset": self.closing.last_reset.isoformat(),
+            }
+        return {
+            "day": self.day.isoformat(),
+            "started": self.started.isoformat(),
+            "value": self.value,
+            "fell_at": None if self.fell_at is None else self.fell_at.isoformat(),
+            "closing": closing,
+        }
+
+    @classmethod
+    def from_saved(cls, saved: Any) -> DayCycle | None:
+        """A cycle the store kept, or None where it cannot be read back."""
+        if not isinstance(saved, dict):
+            return None
+        try:
+            fell_at = saved.get("fell_at")
+            closing = saved.get("closing")
+            return cls(
+                day=date.fromisoformat(saved["day"]),
+                started=_aware(saved["started"]),
+                value=float(saved["value"]),
+                fell_at=None if fell_at is None else _aware(fell_at),
+                closing=None
+                if closing is None
+                else CycleEnd(float(closing["value"]), _aware(closing["last_reset"])),
+            )
+        except KeyError, TypeError, ValueError:
+            return None
+
+
+def _same_day(cycle: DayCycle, value: float, now: datetime) -> DayCycle:
+    """The next read of the same portal day."""
+    if value >= cycle.value:
+        return replace(cycle, value=value, fell_at=None)
+    if value >= STATISTICS_RESET_RATIO * cycle.value:
+        return replace(cycle, fell_at=None)
+    if cycle.fell_at is None:
+        return replace(cycle, fell_at=now)
+    waited = now - cycle.fell_at
+    if waited < timedelta(seconds=STATISTICS_RESET_CONFIRM_SECONDS):
+        return cycle
+    return replace(cycle, started=cycle.fell_at, value=value, fell_at=None)
+
+
+def next_cycle(
+    cycle: DayCycle | None,
+    day: date,
+    value: float,
+    finals: dict[date, float],
+    now: datetime,
+) -> DayCycle:
+    """Where a read of `value` for the portal `day` leaves the cycle.
+
+    `finals` is every day of the same answer with its value. A read that
+    ends the day keeps that day's final value as the closing - but not a
+    final below what was shown: that is a reset nobody saw, and published
+    under the old cycle it would be negative energy.
+    """
+    if cycle is None:
+        return DayCycle(day=day, started=_midnight(day), value=value)
+    if day < cycle.day:
+        return cycle
+    if day == cycle.day:
+        return _same_day(cycle, value, now)
+    final = finals.get(cycle.day)
+    closing = None
+    if final is not None and final > cycle.value:
+        closing = CycleEnd(final, cycle.started)
+    return DayCycle(day=day, started=_midnight(day), value=value, closing=closing)
+
+
+def _midnight(day: date) -> datetime:
+    """The start of a portal day in Home Assistant's time zone - the portal
+    dates its days without one."""
+    return datetime.combine(
+        day, datetime.min.time(), tzinfo=dt_util.get_default_time_zone()
+    )
+
+
+def _finals(values: list[Any]) -> dict[date, float]:
+    """Each day of a statistics answer with its value, where it has both."""
+    finals = {}
+    for entry in values:
+        if not isinstance(entry, dict):
+            continue
+        day = _portal_day(entry)
+        value = _numeric(entry.get("Value"))
+        if day is not None and value is not None:
+            finals[day] = value
+    return finals
+
+
+def _plausible(values: list[Any]) -> list[Any]:
+    """The entries of an answer without the ones dated after tomorrow. The
+    portal's clock may run a little ahead of Home Assistant's; a day further
+    out is a fault, and taken as the newest it would hold every real day
+    after it back as an older one - in the store too."""
+    latest = dt_util.now().date() + timedelta(days=STATISTICS_DAYS_AHEAD_ALLOWED)
+    return [
+        entry
+        for entry in values
+        if not isinstance(entry, dict)
+        or (day := _portal_day(entry)) is None
+        or day <= latest
+    ]
 
 
 class WemPortalStatistics:
@@ -131,6 +296,11 @@ class WemPortalStatistics:
         # keeps timing out is said once rather than once per cycle.
         _reported_failures: dict[str, str]
         heavy_fetch_turns: HeavyFetchTurns
+        # Each group's cycle by row key, and the lock that keeps the store's
+        # snapshot from catching one half-written: a read that ran out of
+        # time goes on in its worker while the next cycle saves.
+        _statistics_cycles: dict[str, DayCycle]
+        _statistics_lock: threading.Lock
 
         # The host's transport half; the full signature so the three mixins
         # agree on it when merged into the one WemPortalApi.
@@ -246,7 +416,7 @@ class WemPortalStatistics:
         Returns without writing wherever the group loop used to `continue`:
         either way there is nothing left to do for this group.
         """
-        values = stats_resp.get("Values", [])
+        values = _plausible(stats_resp.get("Values", []))
         if not values:
             return
 
@@ -255,55 +425,100 @@ class WemPortalStatistics:
         latest_stat = latest_statistics_entry(values)
         if latest_stat is None:
             return
-        current_value = latest_stat.get("Value")
-        day_started = _start_of_the_day(latest_stat)
+        day = _portal_day(latest_stat)
         _LOGGER.debug(
             "Statistics group %s: using entry dated %s of %d",
             group_id,
             latest_stat.get("Date", "?"),
             len(values),
         )
+        key = statistics_row_key(device_id, group_id)
+        unit = stats_resp.get("Unit", "kWh")
+        if day is None:
+            self._store_meter_reading(
+                device_id, group_id, group_name, latest_stat, unit
+            )
+            return
 
-        sensor_name = f"Energy_{group_id}"
+        with self._statistics_lock:
+            cycle = self._statistics_cycles.get(key)
+            value = _numeric(latest_stat.get("Value"))
+            if value is not None:
+                # UTC: the half hour a fall must last is measured across a
+                # clock change, where local times of one zone subtract as
+                # wall-clock readings.
+                cycle = next_cycle(cycle, day, value, _finals(values), dt_util.utcnow())
+                self._statistics_cycles[key] = cycle
+        if cycle is None:
+            # No value yet, ever: skipped rather than invented as 0.0, which
+            # the Energy Dashboard reads as a meter reset.
+            _LOGGER.debug(
+                "Statistics group %s has no value yet; skipping instead of reporting 0.",
+                group_id,
+            )
+            return
+        self.data[device_id][key] = Reading(
+            friendly_name=group_name,
+            parameter_id=f"Energy_{group_id}",
+            unit=unit,
+            value=cycle.value,
+            platform="sensor",
+            device_class="energy",
+            # The plain value: a Reading carries its state class, and the
+            # sensor compares it by value.
+            state_class=SensorStateClass.TOTAL.value,
+            last_reset=cycle.started,
+            closing=cycle.closing,
+        )
 
+    def _store_meter_reading(
+        self, device_id, group_id, group_name, latest_stat, unit
+    ) -> None:
+        """A group whose entry carries no day: published as a meter, the
+        reading of last resort, with the last value kept over a missing one."""
+        current_value = latest_stat.get("Value")
         if current_value is None:
-            # Missing reading this cycle - keep the last known
-            # value instead of falling back to 0.0, which would
-            # otherwise show up as a false drop/spike on the
-            # Energy Dashboard.
             old_sensor = self.data.get(device_id, {}).get(
                 statistics_row_key(device_id, group_id)
             )
-            if isinstance(old_sensor, Reading) and old_sensor.value is not None:
-                current_value = old_sensor.value
-                day_started = old_sensor.last_reset
-            else:
-                # No previous value either: skip rather than
-                # invent a 0.0, which the Energy Dashboard
-                # reads as a meter reset on a
-                # total_increasing sensor.
-                _LOGGER.debug(
-                    "Statistics group %s has no value yet; "
-                    "skipping instead of reporting 0.",
-                    group_id,
-                )
+            if not isinstance(old_sensor, Reading) or old_sensor.value is None:
                 return
-
-        unit = stats_resp.get("Unit", "kWh")
-
+            current_value = old_sensor.value
         # No data_type/module fields on purpose: the -1 placeholders they
         # used to carry existed only to fill the dict shape, and nothing
         # reads a module address off a statistics sensor.
         self.data[device_id][statistics_row_key(device_id, group_id)] = Reading(
             friendly_name=group_name,
-            parameter_id=sensor_name,
+            parameter_id=f"Energy_{group_id}",
             unit=unit,
             value=current_value,
             platform="sensor",
             device_class="energy",
-            state_class=_state_class_for(day_started),
-            last_reset=day_started,
+            # Without a day there is no cycle to name; a meter is the
+            # reading of last resort.
+            state_class=SensorStateClass.TOTAL_INCREASING.value,
         )
+
+    def statistics_cycles_snapshot(self) -> dict[str, Any]:
+        """The cycles in the form the store keeps - saved before the readings
+        they produced are published, so a restart never finds them older than
+        what Home Assistant was shown."""
+        with self._statistics_lock:
+            return {
+                key: cycle.as_saved() for key, cycle in self._statistics_cycles.items()
+            }
+
+    def restore_statistics_cycles(self, saved: Any) -> None:
+        """Take the cycles back from the store, leaving out what cannot be
+        read. Without them the first read after a restart starts its day at
+        midnight again, and a cycle that began with a reset is counted twice."""
+        if not isinstance(saved, dict):
+            return
+        with self._statistics_lock:
+            for key, kept in saved.items():
+                cycle = DayCycle.from_saved(kept)
+                if cycle is not None:
+                    self._statistics_cycles[str(key)] = cycle
 
     def _fetch_device_statistics(self, device_id: str) -> None:
         """Read every statistics group the portal lists for one device.

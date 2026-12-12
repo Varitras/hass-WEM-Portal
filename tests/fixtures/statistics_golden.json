@@ -99,12 +99,7 @@
     "data": {
       "1234": {
         "1234-Energy_1": {
-          "device_class": "energy",
-          "friendly_name": "Heating Energy",
-          "parameter_id": "Energy_1",
           "platform": "sensor",
-          "state_class": "total_increasing",
-          "unit": "kWh",
           "value": 77.0
         }
       }

@@ -242,6 +242,14 @@ class ModuleRef(NamedTuple):
         return f"{self.module_index}:{self.module_type}"
 
 
+class CycleEnd(NamedTuple):
+    """The last value of a cycle that has just ended, under the reset it was
+    counted from - published before the cycle that follows it."""
+
+    value: float
+    last_reset: datetime
+
+
 @dataclass(slots=True)
 class Reading:
     """One portal value, in the one shape every entity platform consumes.
@@ -287,6 +295,9 @@ class Reading:
     # Where the cycle of a `total` reading began: the statistics groups
     # report one day's energy each.
     last_reset: datetime | None = None
+    # A statistics day that ended after the last read: its final value goes
+    # out before this reading's, or what the day gained since is lost.
+    closing: CycleEnd | None = None
     # The full fault list of the error-messages status sensor - the state is
     # capped by Home Assistant, this attribute is not.
     errors: list[Any] | None = None

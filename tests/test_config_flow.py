@@ -1596,6 +1596,7 @@ async def test_moving_to_another_login_forgets_what_was_cached_for_the_old_one(
     entry = _entry(hass)
     scraper_key = f"{DOMAIN}_{entry.entry_id}_scraper_device"
     modules_key = f"{DOMAIN}_{entry.entry_id}_modules"
+    statistics_key = f"{DOMAIN}_{entry.entry_id}_statistics"
     hass_storage[scraper_key] = {"version": 1, "key": scraper_key, "data": "9999"}
     await _setup(hass, entry)
     # Written by the setup cycle, so it holds what the old login discovered.
@@ -1603,6 +1604,17 @@ async def test_moving_to_another_login_forgets_what_was_cached_for_the_old_one(
         "version": 1,
         "key": modules_key,
         "data": {"old-installation": {}},
+    }
+    hass_storage[statistics_key] = {
+        "version": 1,
+        "key": statistics_key,
+        "data": {
+            "old-installation-Energy_1": {
+                "day": "2026-10-06",
+                "started": "2026-10-06T00:00:00+00:00",
+                "value": 1.0,
+            }
+        },
     }
 
     result = await entry.start_reconfigure_flow(hass)
@@ -1617,6 +1629,9 @@ async def test_moving_to_another_login_forgets_what_was_cached_for_the_old_one(
     )
     assert "old-installation" not in str(hass_storage.get(modules_key, {})), (
         "the old installation's module list survived the move"
+    )
+    assert "old-installation" not in str(hass_storage.get(statistics_key, {})), (
+        "the old installation's day cycles survived the move"
     )
     assert entry.state is ConfigEntryState.LOADED
 
