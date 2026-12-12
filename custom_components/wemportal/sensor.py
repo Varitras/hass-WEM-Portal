@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import GITHUB_PROJECT_URL
 from .entity import async_add_readings_as_they_appear, WemPortalEntity
-from .models import Reading, account_state
+from .models import CycleEnd, Reading, account_state
 from .wemportalapi import (
     CONNECTION_STATES,
     DEVICE_STATUS_CONNECTION,
@@ -532,6 +532,19 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
         super().async_entity_id_changed(old_entity_id)
 
     async def async_added_to_hass(self) -> None:
+        """Restore what the last state knew - the unit first: the closing a
+        statistics sensor may start from is checked against it."""
+        await super().async_added_to_hass()
+        await self._restore_the_unit()
+        last_state = await self.async_get_last_state()
+        last_reset_shown = None
+        if last_state is not None:
+            last_reset_shown = dt_util.parse_datetime(
+                str(last_state.attributes.get(ATTR_LAST_RESET))
+            )
+        self._open_with_the_closing(last_reset_shown)
+
+    async def _restore_the_unit(self) -> None:
         """Restore the unit of measurement from the last known state, if needed.
 
         On a fresh Home Assistant restart, the very first coordinator
@@ -540,14 +553,6 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
         blank/unknown for one cycle. RestoreSensor lets us fall back to
         whatever unit was last recorded, avoiding that.
         """
-        await super().async_added_to_hass()
-        last_state = await self.async_get_last_state()
-        last_reset_shown = None
-        if last_state is not None:
-            last_reset_shown = dt_util.parse_datetime(
-                str(last_state.attributes.get(ATTR_LAST_RESET))
-            )
-        self._open_with_the_closing(last_reset_shown)
         if self._attr_native_unit_of_measurement not in (None, ""):
             return
         # From the row, not the value already decided: a "--" became 0
@@ -586,7 +591,7 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
         if row.closing.last_reset != last_reset_shown:
             return
         self._attr_last_reset = row.closing.last_reset
-        self._attr_native_value = row.closing.value
+        self._attr_native_value = self._value_of_the_closing(row.closing, row.unit)
 
     def _publish_the_closing(self, row: Reading) -> None:
         """Write the final value of the day that just ended, under its own
@@ -596,8 +601,14 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
         closing = row.closing
         if closing is None or closing.last_reset != self._attr_last_reset:
             return
-        self._attr_native_value = closing.value
+        self._attr_native_value = self._value_of_the_closing(closing, row.unit)
         self.async_write_ha_state()
+
+    def _value_of_the_closing(self, closing: CycleEnd, unit: str | None) -> Any:
+        """The closing as every reading leaves for Home Assistant: checked
+        against the unit, and a whole number shown whole."""
+        value, unit = fix_value_and_unit(closing.value, unit)
+        return self._validated_native_value(value, unit)
 
     @property
     def device_info(self) -> DeviceInfo:

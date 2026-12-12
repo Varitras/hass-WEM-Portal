@@ -198,16 +198,32 @@ def get_statistics_store(hass: HomeAssistant, entry_id: str) -> Store[Any]:
 async def async_remove_scraper_device_store(hass: HomeAssistant, entry_id: str) -> None:
     """Drop the stored id for good, corrupt copies included: left behind, one
     refuses the setup of an entry that is meant to decide its id afresh."""
-    store = get_scraper_device_store(hass, entry_id)
+    await _async_remove_with_corrupt_copies(
+        hass, get_scraper_device_store(hass, entry_id)
+    )
+
+
+async def async_remove_statistics_store(hass: HomeAssistant, entry_id: str) -> None:
+    """Drop the stored day cycles for good, corrupt copies included."""
+    await _async_remove_with_corrupt_copies(hass, get_statistics_store(hass, entry_id))
+
+
+async def _async_remove_with_corrupt_copies(
+    hass: HomeAssistant, store: Store[Any]
+) -> None:
+    """Remove a store and what Home Assistant moved aside from it."""
     await store.async_remove()
     copies = await hass.async_add_executor_job(corrupt_scraper_device_copies, store)
     for copy in copies:
         try:
             await hass.async_add_executor_job(os.remove, copy)
         except OSError as exc:
-            # What follows a removal still has to run. A copy left behind
-            # refuses the next setup of a scraping entry, which says why.
-            _LOGGER.warning("A corrupt id file could not be deleted: %s", exc)
+            # What follows a removal still has to run. A copy of the scraper
+            # id left behind refuses the next setup of a scraping entry,
+            # which says why.
+            _LOGGER.warning(
+                "A corrupt %s file could not be deleted: %s", store.key, exc
+            )
 
 
 # The first cycle runs inside Home Assistant's setup and spends no burst, so
@@ -326,6 +342,7 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
         self._saved_modules_snapshot: dict[str, Any] | None = None
         self._statistics_store = get_statistics_store(hass, config_entry.entry_id)
         self._saved_statistics: dict[str, Any] | None = None
+        self._statistics_store_readable = True
         # Held for the duration of a store write, and taken by the unload
         # before it lets go. The gate below decides whether a save may START;
         # the write itself is asynchronous, so a removal or a reload landing
@@ -359,8 +376,8 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
         state tells the two apart; one that went live answers by the store
         it went live in.
 
-        Asked of both save paths rather than of the caller: they are what
-        touches the disk, and a third one added later would otherwise have to
+        Asked of every save path rather than of the caller: they are what
+        touches the disk, and one added later would otherwise have to
         remember this on its own. The issue syncs and the auth streak ask it
         for the same reason: the unload deletes the issues and clears the
         streak, and a tail arriving after it put both back - an issue on a
@@ -397,8 +414,8 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
     async def _save_under_store_lock(self, store: Store[Any], data: Any) -> None:
         """Persist to a Store under _store_writes - the lock the unload waits on.
 
-        Both persisted stores (the module cache and the scraper device id)
-        write through here, so the barrier the teardown depends on lives in
+        Every persisted store (the module cache, the scraper device id and the
+        statistics' day cycles) writes through here, so the barrier the teardown depends on lives in
         one place. A save that had passed its own gate is still on the disk
         while the entry comes down; holding this lock is what makes
         async_wait_for_store_writes wait for it, so the removal or reload that
@@ -450,14 +467,34 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("Could not persist WEM Portal module cache: %s", exc)
 
+    async def async_load_statistics_cycles(self) -> None:
+        """Hand the api the day cycles the last run saved. A file that cannot
+        be read is left as it is for the next start, and nothing is saved
+        over it in this run: saved over, its cycles would give way to ones
+        beginning at midnight again, and a cycle begun by a reset would count
+        twice."""
+        try:
+            saved = await self._statistics_store.async_load()
+        except Exception as exc:  # noqa: BLE001
+            self._statistics_store_readable = False
+            _LOGGER.warning(
+                "Could not load the energy statistics' day cycles; they are "
+                "not saved until the next start: %s",
+                exc,
+            )
+            return
+        self.api.restore_statistics_cycles(saved)
+
     async def _async_save_statistics_cycles(self) -> None:
         """Persist the statistics groups' day cycles, before the listeners
         publish what they produced: a restart must never find them older than
         what Home Assistant was shown. A warning when it fails, not the debug
-        line of the caches above - a restart then starts the day at midnight
-        again, and a cycle begun by a reset is counted twice."""
+        line of the caches above: a restart then resumes from the last cycles
+        saved, and one that a reset began since would count again."""
         snapshot = self.api.statistics_cycles_snapshot()
-        if snapshot == self._saved_statistics or not self._owns_its_entry():
+        if not self._statistics_store_readable or snapshot == self._saved_statistics:
+            return
+        if not self._owns_its_entry():
             return
         try:
             await self._save_under_store_lock(self._statistics_store, snapshot)
@@ -894,7 +931,9 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
                 # budget every cycle therefore never wrote any of it down and
                 # began again from nothing after every restart - spending the
                 # same five seconds and one request per module a second time.
-                # Both saves are idempotent and skip an unchanged snapshot.
+                # Every save is idempotent and skips an unchanged snapshot.
+                # The day cycles' save is also why this runs before the
+                # listeners: what they publish must already be on disk.
                 await self._async_save_modules_cache()
                 await self._async_save_scraper_device_id()
                 await self._async_save_statistics_cycles()

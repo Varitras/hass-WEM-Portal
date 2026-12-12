@@ -17,6 +17,7 @@ smaller value within the day is held, so nothing is booked as negative.
 """
 
 import threading
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.util import dt as dt_util
@@ -287,6 +288,9 @@ def test_a_pending_fall_survives_a_restart(freezer):
         {KEY: "86.8"},
         {KEY: {"day": "yesterday", "started": DAY, "value": 1.0}},
         {KEY: {"day": DAY, "started": DAY}},
+        # Written without a zone, a saved time cannot be compared with one
+        # that has it: the next read would raise, every cycle after it.
+        {KEY: {"day": "2026-10-06", "started": "2026-10-06T00:00:00", "value": 1.0}},
     ],
 )
 def test_an_unreadable_saved_cycle_is_left_out(saved, freezer):
@@ -462,3 +466,116 @@ def test_a_snapshot_waits_for_a_read_still_writing_its_cycle(monkeypatch):
 
     assert waited, "the snapshot did not wait for the cycle being written"
     assert KEY in snapshots[0]
+
+
+@pytest.fixture
+def berlin():
+    """Home Assistant in a zone with a clock change, set back afterwards."""
+    before = dt_util.get_default_time_zone()
+    dt_util.set_default_time_zone(ZoneInfo("Europe/Berlin"))
+    yield
+    dt_util.set_default_time_zone(before)
+
+
+def test_the_closing_waits_through_a_read_while_the_sensor_is_unavailable(freezer):
+    api = _api()
+    freezer.move_to("2026-10-06T21:00:00+00:00")
+    _read(api, (DAY, 86.6))
+    sensor = _published(api)
+    _read(api, (DAY, 86.8), (NEXT_DAY, 0.3))
+    sensor.coordinator.num_failed = 99
+    sensor._handle_coordinator_update()
+    freezer.move_to("2026-10-06T22:00:00+00:00")
+    _read(api, (DAY, 86.8), (NEXT_DAY, 0.5))
+
+    sensor.coordinator.num_failed = 0
+    sensor.written.clear()
+    sensor._handle_coordinator_update()
+
+    assert sensor.written == [
+        (86.8, _start_of(DAY)),
+        (0.5, _start_of(NEXT_DAY)),
+    ], "the next read of the new day dropped the old day's final value"
+
+
+def test_an_undelivered_closing_survives_a_restart(freezer):
+    api = _api()
+    freezer.move_to("2026-10-06T21:00:00+00:00")
+    _read(api, (DAY, 86.6))
+    _read(api, (DAY, 86.8), (NEXT_DAY, 0.3))
+    saved = api.statistics_cycles_snapshot()
+
+    restarted = _api()
+    restarted.restore_statistics_cycles(saved)
+    row = _read(restarted, (NEXT_DAY, 0.5))
+
+    assert row.closing == CycleEnd(86.8, _start_of(DAY))
+
+
+def test_the_half_hour_is_real_time_across_the_spring_clock_change(berlin, freezer):
+    """01:55 winter time to 03:05 summer time is ten minutes, not seventy."""
+    spring_day = "2026-03-29T00:00:00"
+    api = _api()
+    freezer.move_to("2026-03-29T00:40:00+00:00")
+    _read(api, (spring_day, 40.0))
+    freezer.move_to("2026-03-29T00:55:00+00:00")
+    _read(api, (spring_day, 0.0))
+    freezer.move_to("2026-03-29T01:05:00+00:00")
+
+    row = _read(api, (spring_day, 0.1))
+
+    assert row.value == 40.0, "a fall ten minutes old was believed"
+
+
+def test_a_change_of_time_zone_keeps_the_day_it_is_in(berlin, freezer):
+    """The same portal day under another zone is a different midnight; taken
+    as a new day, its whole value would be counted again."""
+    api = _api()
+    freezer.move_to("2026-10-06T10:00:00+00:00")
+    started = _read(api, (DAY, 40.0)).last_reset
+    dt_util.set_default_time_zone(dt_util.UTC)
+    freezer.move_to("2026-10-06T11:00:00+00:00")
+
+    row = _read(api, (DAY, 40.2))
+
+    assert (row.value, row.last_reset, row.closing) == (40.2, started, None)
+
+
+def test_a_day_dated_in_the_future_is_left_out(freezer):
+    """Taken as the newest day, it would hold every real day after it back
+    as an older one - and the store would keep it so."""
+    api = _api()
+    freezer.move_to("2026-10-06T10:00:00+00:00")
+    _read(api, (DAY, 5.0))
+
+    row = _read(api, (DAY, 5.5), ("2099-01-01T00:00:00", 1.0))
+
+    assert (row.value, row.last_reset) == (5.5, _start_of(DAY))
+
+
+def test_a_negative_day_is_no_value(freezer):
+    api = _api()
+    freezer.move_to("2026-10-06T10:00:00+00:00")
+    _read(api, (DAY, 40.0))
+    freezer.move_to("2026-10-06T10:10:00+00:00")
+    _read(api, (DAY, -1.0))
+    freezer.move_to("2026-10-06T10:45:00+00:00")
+
+    row = _read(api, (DAY, -1.0))
+
+    assert (row.value, row.last_reset) == (40.0, _start_of(DAY))
+
+
+def test_a_whole_final_value_is_shown_whole(freezer):
+    """Every other reading leaves for Home Assistant as 87, not 87.0."""
+    api = _api()
+    freezer.move_to("2026-10-06T21:00:00+00:00")
+    _read(api, (DAY, 86.5))
+    sensor = _published(api)
+    _read(api, (DAY, 87.0), (NEXT_DAY, 0.3))
+
+    sensor._handle_coordinator_update()
+    sensor._open_with_the_closing(_start_of(DAY))
+
+    assert [type(value) for value, _ in sensor.written[:1]] == [int]
+    assert type(sensor.native_value) is int

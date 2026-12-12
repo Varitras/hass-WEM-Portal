@@ -10,13 +10,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 - Energy statistics (`api` and `both` modes): when the heating system's
   counter for the day drops to zero during the day - after a power cut, for
-  example - Home Assistant no longer records negative energy. The integration
-  waits half an hour to make sure the drop is real; until then the sensor
+  example - Home Assistant no longer records negative energy. The drop is
+  only accepted if the next read at least half an hour later still shows it
+  (with the default hourly reads, about an hour later). Until then the sensor
   keeps its last value, and the energy counted before the drop is kept.
 - Energy statistics: the last part of each day is no longer lost. At the
   day change, the day's final value is now published before the new day's.
   Home Assistant counts this energy when it arrives, so the Energy Dashboard
   shows it early in the new day, at the first read that sees the new day.
+  This also works across a restart of Home Assistant.
 - Energy statistics: a day's value no longer goes down when the portal
   corrects it slightly downwards; the sensor keeps the higher value, so
   Home Assistant records no negative energy.

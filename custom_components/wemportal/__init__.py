@@ -49,7 +49,7 @@ from .coordinator import (
     forget_auth_failures,
     get_modules_store,
     get_scraper_device_store,
-    get_statistics_store,
+    async_remove_statistics_store,
 )
 from .exceptions import ExpertOperationAborted, ForbiddenError, ValueNotOffered
 from .migration import (
@@ -172,11 +172,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: WemPortalConfigEntry) ->
         cached_modules=cached_modules,
         scraper_device_id=scraper_device_id,
     )
-    api.restore_statistics_cycles(await _load_statistics_cycles(hass, entry))
     # Create custom coordinator
     coordinator = WemPortalDataUpdateCoordinator(
         hass, api, entry, timedelta(seconds=update_interval)
     )
+    await coordinator.async_load_statistics_cycles()
 
     try:
         await coordinator.async_config_entry_first_refresh()
@@ -306,20 +306,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: WemPortalConfigEntry) ->
         raise
 
     return True
-
-
-async def _load_statistics_cycles(
-    hass: HomeAssistant, entry: WemPortalConfigEntry
-) -> Any:
-    """The statistics groups' day cycles as the last run saved them. A file
-    that cannot be read starts every group afresh - warned about, since the
-    day then begins at midnight again and a cycle begun by a reset is
-    counted twice."""
-    try:
-        return await get_statistics_store(hass, entry.entry_id).async_load()
-    except Exception as exc:  # noqa: BLE001
-        _LOGGER.warning("Could not load the energy statistics' day cycles: %s", exc)
-        return None
 
 
 async def _load_scraper_device_id(
@@ -860,6 +846,6 @@ async def async_remove_entry(
     """
     await get_modules_store(hass, config_entry.entry_id).async_remove()
     await async_remove_scraper_device_store(hass, config_entry.entry_id)
-    await get_statistics_store(hass, config_entry.entry_id).async_remove()
+    await async_remove_statistics_store(hass, config_entry.entry_id)
     _async_delete_entry_issues(hass, config_entry.entry_id)
     forget_account_state_if_last_entry(hass, config_entry)
