@@ -15,7 +15,7 @@ from typing import Any, Final
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_USERNAME
 from homeassistant.core import HassJob, HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.issue_registry import (
@@ -184,7 +184,7 @@ def get_scraper_device_store(hass: HomeAssistant, entry_id: str) -> Store[Any]:
     )
 
 
-def corrupt_scraper_device_copies(store: Store[Any]) -> list[str]:
+def corrupt_copies(store: Store[Any]) -> list[str]:
     """What Home Assistant moved aside as `<file>.corrupt.<time>` because it
     could not decode it. Reads the disk: for the executor."""
     return glob.glob(f"{glob.escape(store.path)}.corrupt.*")
@@ -213,7 +213,7 @@ async def _async_remove_with_corrupt_copies(
 ) -> None:
     """Remove a store and what Home Assistant moved aside from it."""
     await store.async_remove()
-    copies = await hass.async_add_executor_job(corrupt_scraper_device_copies, store)
+    copies = await hass.async_add_executor_job(corrupt_copies, store)
     for copy in copies:
         try:
             await hass.async_add_executor_job(os.remove, copy)
@@ -342,7 +342,6 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
         self._saved_modules_snapshot: dict[str, Any] | None = None
         self._statistics_store = get_statistics_store(hass, config_entry.entry_id)
         self._saved_statistics: dict[str, Any] | None = None
-        self._statistics_store_readable = True
         # Held for the duration of a store write, and taken by the unload
         # before it lets go. The gate below decides whether a save may START;
         # the write itself is asynchronous, so a removal or a reload landing
@@ -468,21 +467,22 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Could not persist WEM Portal module cache: %s", exc)
 
     async def async_load_statistics_cycles(self) -> None:
-        """Hand the api the day cycles the last run saved. A file that cannot
-        be read is left as it is for the next start, and nothing is saved
-        over it in this run: saved over, its cycles would give way to ones
-        beginning at midnight again, and a cycle begun by a reset would count
-        twice."""
+        """Hand the api the day cycles the last run saved, or refuse the setup
+        for a retry where they cannot be read - the scraper device id's rule.
+        Set up without them, the first read shows each day from midnight
+        again, a new cycle Home Assistant counts once more; and whichever
+        later start reads the file again flips back to the cycle it holds and
+        counts it a third time. A file Home Assistant could not decode is
+        moved aside by it and loads as None: that starts afresh, as on a
+        first install."""
         try:
             saved = await self._statistics_store.async_load()
-        except Exception as exc:  # noqa: BLE001
-            self._statistics_store_readable = False
-            _LOGGER.warning(
-                "Could not load the energy statistics' day cycles; they are "
-                "not saved until the next start: %s",
-                exc,
-            )
-            return
+        except Exception as exc:
+            raise ConfigEntryNotReady(
+                "The energy statistics' day cycles could not be read. Set up "
+                "without them, days would be counted again, so this account "
+                f"is not loaded until they can be: {exc}"
+            ) from exc
         self.api.restore_statistics_cycles(saved)
 
     async def _async_save_statistics_cycles(self) -> None:
@@ -492,9 +492,7 @@ class WemPortalDataUpdateCoordinator(DataUpdateCoordinator):
         line of the caches above: a restart then resumes from the last cycles
         saved, and one that a reset began since would count again."""
         snapshot = self.api.statistics_cycles_snapshot()
-        if not self._statistics_store_readable or snapshot == self._saved_statistics:
-            return
-        if not self._owns_its_entry():
+        if snapshot == self._saved_statistics or not self._owns_its_entry():
             return
         try:
             await self._save_under_store_lock(self._statistics_store, snapshot)

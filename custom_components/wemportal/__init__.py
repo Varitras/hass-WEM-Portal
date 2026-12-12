@@ -44,7 +44,7 @@ from .coordinator import (
     WemPortalDataUpdateCoordinator,
     another_entry_shares_this_account,
     async_remove_scraper_device_store,
-    corrupt_scraper_device_copies,
+    corrupt_copies,
     forget_account_state_if_last_entry,
     forget_auth_failures,
     get_modules_store,
@@ -346,9 +346,7 @@ async def _load_scraper_device_id(
         ) from exc
     if scraper_device_id is not None:
         return scraper_device_id
-    if uses_the_id and await hass.async_add_executor_job(
-        corrupt_scraper_device_copies, store
-    ):
+    if uses_the_id and await hass.async_add_executor_job(corrupt_copies, store):
         raise ConfigEntryNotReady(
             "The stored scraper device id was corrupt and has been moved aside. "
             "Restore a backup, or delete the .corrupt file to let the id be "

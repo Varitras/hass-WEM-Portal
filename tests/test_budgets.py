@@ -136,11 +136,11 @@ LINE_BUDGETS = {
     # has time for one, that a redraw holds readings, and forgetting a
     # session that ran out. How an answer reads lives in web_postback.py.
     "scraper.py": 933,
-    # Over the limit by 39 for the statistics' day cycles: a third store,
-    # loaded before the first read and left alone when it cannot be read,
-    # saved before the listeners publish, removed with its corrupt copies -
-    # beside the two stores it shares the unload lock and gate with.
-    "coordinator.py": 939,
+    # Over the limit by 37 for the statistics' day cycles: a third store,
+    # loaded before the first read and refusing the setup when it cannot be
+    # read, saved before the listeners publish, removed with its corrupt
+    # copies - beside the two stores it shares the unload lock and gate with.
+    "coordinator.py": 937,
 }
 
 # SonarSource's own default. Above it, a function is one somebody has to

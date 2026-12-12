@@ -18,7 +18,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
   day change, the day's final value is now published before the new day's.
   Home Assistant counts this energy when it arrives, so the Energy Dashboard
   shows it early in the new day, at the first read that sees the new day.
-  This also works across a restart of Home Assistant.
+  This also works across a restart of Home Assistant, as long as the sensor
+  was available before it.
 - Energy statistics: a day's value no longer goes down when the portal
   corrects it slightly downwards; the sensor keeps the higher value, so
   Home Assistant records no negative energy.

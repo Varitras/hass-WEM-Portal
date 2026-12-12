@@ -97,29 +97,23 @@ def is_statistics_row(device_id: str, key: str) -> bool:
     return key.startswith(statistics_row_key(device_id, ""))
 
 
-def _start_of_the_day(entry: dict[str, Any]) -> datetime | None:
-    """Midnight of the day a statistics entry reports, in Home Assistant's
-    time zone - the portal dates its days without one.
+def _portal_day(entry: dict[str, Any]) -> date | None:
+    """The calendar day a statistics entry reports.
 
     Each entry is one day's energy, not a meter reading. Home Assistant would
     read a `total_increasing` sensor as a meter and start a new cycle only on
     a drop below 90 % - and the portal does not drop at midnight: it ships
     the new day as null until it has a value, so two similar days in a row
     booked only their difference. The day starts a cycle; a reset within it
-    starts another - see next_cycle."""
+    starts another - see next_cycle.
+
+    Known by its date, not by its midnight: the same day under another time
+    zone is another instant, and taken for a new day its whole value counts
+    again."""
     try:
-        day = datetime.fromisoformat(str(entry.get("Date")))
+        return datetime.fromisoformat(str(entry.get("Date"))).date()
     except ValueError:
         return None
-    return day.replace(tzinfo=dt_util.get_default_time_zone())
-
-
-def _portal_day(entry: dict[str, Any]) -> date | None:
-    """The calendar day a statistics entry reports. A cycle is known by this
-    date, not by its midnight: the same day under another time zone is
-    another instant, and taken for a new day its whole value counts again."""
-    start = _start_of_the_day(entry)
-    return None if start is None else start.date()
 
 
 def _numeric(value: Any) -> float | None:
@@ -243,7 +237,8 @@ def next_cycle(
 
 
 def _midnight(day: date) -> datetime:
-    """The start of a portal day in Home Assistant's time zone."""
+    """The start of a portal day in Home Assistant's time zone - the portal
+    dates its days without one."""
     return datetime.combine(
         day, datetime.min.time(), tzinfo=dt_util.get_default_time_zone()
     )
@@ -275,15 +270,6 @@ def _plausible(values: list[Any]) -> list[Any]:
         or (day := _portal_day(entry)) is None
         or day <= latest
     ]
-
-
-def _state_class_for(day_started: datetime | None) -> str:
-    """`total` where the day is known; without it there is no cycle to name,
-    and a meter is the reading of last resort. The plain value, as a Reading
-    carries its state class - the sensor compares it by value."""
-    if day_started is None:
-        return SensorStateClass.TOTAL_INCREASING.value
-    return SensorStateClass.TOTAL.value
 
 
 class WemPortalStatistics:
@@ -478,7 +464,9 @@ class WemPortalStatistics:
             value=cycle.value,
             platform="sensor",
             device_class="energy",
-            state_class=_state_class_for(cycle.started),
+            # The plain value: a Reading carries its state class, and the
+            # sensor compares it by value.
+            state_class=SensorStateClass.TOTAL.value,
             last_reset=cycle.started,
             closing=cycle.closing,
         )
@@ -506,7 +494,9 @@ class WemPortalStatistics:
             value=current_value,
             platform="sensor",
             device_class="energy",
-            state_class=_state_class_for(None),
+            # Without a day there is no cycle to name; a meter is the
+            # reading of last resort.
+            state_class=SensorStateClass.TOTAL_INCREASING.value,
         )
 
     def statistics_cycles_snapshot(self) -> dict[str, Any]:

@@ -191,8 +191,8 @@
   {
     "label": "stats: the sensor attributes must be frozen",
     "path": "custom_components/wemportal/statistics.py",
-    "old": "            state_class=_state_class_for(cycle.started),",
-    "new": "            state_class=SensorStateClass.TOTAL_INCREASING,",
+    "old": "            state_class=SensorStateClass.TOTAL.value,\n",
+    "new": "            state_class=SensorStateClass.TOTAL_INCREASING.value,\n",
     "tests": "statistics_output_is_unchanged"
   },
   {
@@ -5288,8 +5288,8 @@
   {
     "label": "sensor: the value decided before the unit it comes with is taken",
     "path": "custom_components/wemportal/sensor.py",
-    "old": "        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # Only while available: a state written unavailable carries no\n        # value, and the closing it took the place of would be lost.\n        if self.available:\n            self._publish_the_closing(row)\n            # A new day of a statistics group is a new cycle, whatever the\n            # size of its value - see statistics._start_of_the_day.\n            self._attr_last_reset = row.last_reset\n        self._attr_native_value = self._validated_native_value(value, unit)\n",
-    "new": "        self._attr_native_value = self._validated_native_value(value, unit)\n        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # Only while available: a state written unavailable carries no\n        # value, and the closing it took the place of would be lost.\n        if self.available:\n            self._publish_the_closing(row)\n            # A new day of a statistics group is a new cycle, whatever the\n            # size of its value - see statistics._start_of_the_day.\n            self._attr_last_reset = row.last_reset\n",
+    "old": "        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # Only while available: a state written unavailable carries no\n        # value, and the closing it took the place of would be lost.\n        if self.available:\n            self._publish_the_closing(row)\n            # A new day of a statistics group is a new cycle, whatever the\n            # size of its value - see statistics._portal_day.\n            self._attr_last_reset = row.last_reset\n        self._attr_native_value = self._validated_native_value(value, unit)\n",
+    "new": "        self._attr_native_value = self._validated_native_value(value, unit)\n        self._attr_native_unit_of_measurement = kept_unit(\n            unit, self._attr_native_unit_of_measurement\n        )\n        # Only while available: a state written unavailable carries no\n        # value, and the closing it took the place of would be lost.\n        if self.available:\n            self._publish_the_closing(row)\n            # A new day of a statistics group is a new cycle, whatever the\n            # size of its value - see statistics._portal_day.\n            self._attr_last_reset = row.last_reset\n",
     "tests": "unit_first_arrives_with_a_dash_is_not_reset"
   },
   {
@@ -7344,13 +7344,6 @@
     "tests": "half_hour_is_real_time_across_the_spring_clock_change"
   },
   {
-    "label": "statistics: a day known by its midnight instead of its date",
-    "path": "custom_components/wemportal/statistics.py",
-    "old": "    return None if start is None else start.date()\n",
-    "new": "    return start\n",
-    "tests": "change_of_time_zone_keeps_the_day_it_is_in"
-  },
-  {
     "label": "statistics: a day dated far in the future taken as the newest",
     "path": "custom_components/wemportal/statistics.py",
     "old": "        values = _plausible(stats_resp.get(\"Values\", []))\n",
@@ -7372,17 +7365,17 @@
     "tests": "unreadable_saved_cycle_is_left_out"
   },
   {
-    "label": "coordinator: an unreadable day cycles file saved over",
+    "label": "coordinator: an unreadable day cycles file set up without",
     "path": "custom_components/wemportal/coordinator.py",
-    "old": "            self._statistics_store_readable = False\n",
-    "new": "",
-    "tests": "unreadable_day_cycles_file_is_left_as_it_is"
+    "old": "        except Exception as exc:\n            raise ConfigEntryNotReady(\n                \"The energy statistics' day cycles",
+    "new": "        except Exception as exc:\n            return\n            raise ConfigEntryNotReady(\n                \"The energy statistics' day cycles",
+    "tests": "unreadable_day_cycles_file_stops_the_setup"
   },
   {
     "label": "coordinator: a day cycles save past the unload gate",
     "path": "custom_components/wemportal/coordinator.py",
-    "old": "        if not self._owns_its_entry():\n            return\n        try:\n            await self._save_under_store_lock(self._statistics_store, snapshot)\n",
-    "new": "        try:\n            await self._save_under_store_lock(self._statistics_store, snapshot)\n",
+    "old": "        if snapshot == self._saved_statistics or not self._owns_its_entry():\n            return\n",
+    "new": "        if snapshot == self._saved_statistics:\n            return\n",
     "tests": "poll_that_outlives_the_entry or poll_finishing_during_the_unload or coordinator_unloaded_once"
   },
   {

@@ -672,7 +672,7 @@ class WemPortalSensor(WemPortalEntity, RestoreSensor):
         if self.available:
             self._publish_the_closing(row)
             # A new day of a statistics group is a new cycle, whatever the
-            # size of its value - see statistics._start_of_the_day.
+            # size of its value - see statistics._portal_day.
             self._attr_last_reset = row.last_reset
         self._attr_native_value = self._validated_native_value(value, unit)
 

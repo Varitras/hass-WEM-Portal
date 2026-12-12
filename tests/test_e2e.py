@@ -868,12 +868,11 @@ async def test_a_failed_save_of_the_day_cycles_is_a_warning(hass, caplog):
     assert "day cycles" in caplog.text
 
 
-async def test_an_unreadable_day_cycles_file_is_left_as_it_is(
-    hass, hass_storage, caplog
-):
-    """Saved over after a failed read, the cycles it holds are replaced by
-    ones beginning at midnight again - and a cycle begun by a reset counts
-    twice. Left alone, the next start reads them."""
+async def test_an_unreadable_day_cycles_file_stops_the_setup(hass, hass_storage):
+    """Set up without them, the first read shows each day from midnight
+    again - a new cycle to Home Assistant, which counts the day once more -
+    and whichever later start reads the file again flips it back and counts
+    it a third time. So the setup waits until the file can be read."""
     from unittest.mock import patch as mock_patch
 
     from homeassistant.helpers.storage import Store
@@ -888,20 +887,14 @@ async def test_an_unreadable_day_cycles_file_is_left_as_it_is(
             raise OSError("read error")
         return await real_load(store)
 
-    with (
-        mock_patch.object(Store, "async_load", unreadable_cycles),
-        caplog.at_level(logging.WARNING),
-    ):
-        await _setup(hass, entry)
-        entry.runtime_data.coordinator.api.restore_statistics_cycles(
-            {"1234-Energy_9": SAVED_CYCLES["1234-Energy_2"]}
-        )
-        await entry.runtime_data.coordinator.async_refresh()
+    with mock_patch.object(Store, "async_load", unreadable_cycles):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
 
-    assert "day cycles" in caplog.text
-    assert hass_storage[key]["data"] == SAVED_CYCLES, (
-        "the cycles that could not be read were saved over"
+    assert entry.state is ConfigEntryState.SETUP_RETRY, (
+        "the setup went on without the day cycles it could not read"
     )
+    assert hass_storage[key]["data"] == SAVED_CYCLES
 
 
 async def test_a_reload_drops_expert_entities_whose_slot_is_gone(hass):
