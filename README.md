@@ -139,9 +139,7 @@ integration re-reads it about once an hour.
 
 Each statistics group - consumption, heat output - is an energy sensor
 for the current day (state class `total`, starting again at midnight), ready
-for the Energy Dashboard. Its state is the day's count; after a counter
-reset it counts again from the reset, while the Energy Dashboard keeps the
-energy from before. They are read once an hour, or as often as
+for the Energy Dashboard. They are read once an hour, or as often as
 `statistics_interval` says (1.17.0b1 or later); each read is several
 requests per device.
 
@@ -152,8 +150,10 @@ From 1.17.0b2 on:
 - If the heating system's counter drops below 90 % of the value shown and
   the next read at least half an hour later still finds it there, a new
   count starts from the time the drop was first seen (a counter reset, for
-  example after a power cut); only then does the shown value go down. A drop
-  that is gone by that read changes nothing.
+  example after a power cut); only then does the shown value go down. The
+  sensor then shows the count since the reset, while the Energy Dashboard
+  keeps the energy from before. A drop that is gone by that read changes
+  nothing.
 - At the day change, the old day's final value is published before the new
   day's, when the portal still reports it higher than the value shown. The
   last part of the day is then not lost; the Energy Dashboard shows it early
@@ -251,8 +251,8 @@ account.
 
 > **One device per account on the web path.** The scraper reads a single expert
 > page and the portal decides which device that page shows. Which device its
-> sensors are filed under is decided once, at the first scrape, and kept:
-> the first device the mobile API reported, if one is known then - which need
+> sensors are filed under is decided once, the first time it is needed, and
+> kept: the first device the mobile API reported, if one is known then - which need
 > not be the one the page showed - and otherwise a placeholder device, which
 > stays even after a later switch to `both`. A warning is logged once if
 > several devices are known at that point. `api` mode covers every device
@@ -307,7 +307,7 @@ and the web half of `both` mode are handled separately:
 |---|---|
 | The portal reports a device as `offline` or `wrong_secret` | Its entities are unavailable at once, except its three status sensors, which say why. |
 | A device still counts as reachable but stops sending its readings | Its readings show as unknown after half an hour, or after two API intervals if those are longer, so nothing old is presented as current. |
-| `both` mode: the web scrape fails while the API works | After three failed scrapes in a row the web-only sensors show as unknown; the entry stays available. |
+| `both` mode: the web scrape fails while the API works | After three failed scrapes in a row the web-only sensors show as unknown; the other entities stay available. |
 
 **What this means for your settings:** the intervals below are floors, not
 recommendations. Halving an interval doubles the requests. If you run several
@@ -393,8 +393,8 @@ request, keeping the other unchanged. Both ways read the result back. When
 the portal accepted the request but kept another day, the call fails with
 a message naming the day it kept, so an automation does not go on as if the
 holiday were set. When the result cannot be read back, the call still
-succeeds: a warning is logged and the written dates show as unknown until
-the next update. An automation that depends on the holiday should check
+succeeds: a warning is logged and the written date - both, for
+`set_holiday` - shows as unknown until the next update. An automation that depends on the holiday should check
 the dates.
 
 ### `wemportal.set_expert_parameter`
@@ -765,7 +765,7 @@ Portal, click the three dots on the card, choose `Enable debug logging`.
 | Setup says the portal is refusing this network | The IP is rate-limited. Waiting is the only fix; retrying prolongs it. |
 | A sensor shows *unknown* for a cycle | The portal answered without that parameter. Deliberate: a stale reading is not shown as current. |
 | Web-only sensors go *unknown* together | Three scrapes in a row failed. They come back on the next successful one. |
-| A setpoint shows 0 while the heat pump is idle | The portal shows `--` there: no setpoint without demand. Read as 0, like a pump's `Aus`; a counter showing `--` stays *unknown*, since Home Assistant would take a 0 as a reset; an energy statistics sensor keeps its last value. |
+| A setpoint shows 0 while the heat pump is idle | The portal shows `--` there: no setpoint without demand. Read as 0, like a pump's `Aus`; a counter showing `--` stays *unknown*, since Home Assistant would take a 0 as a reset; an energy statistics sensor keeps its last value (1.17.0b2 or later). |
 | Asked to re-authenticate although the password is right | In `web` mode, repeatedly receiving the login form again can trigger re-authentication, even if the portal caused the problem; in `both` mode, web login failures alone do not trigger it. The mobile API treats HTTP 400 and HTTP 200 with an unsuccessful JSON `Status` as credential failures unless the response message announces maintenance; HTTP 403, server errors, and network failures do not count. |
 | A new parameter does not appear | Parameter lists are cached for 24 hours. Use `Search the portal for new API parameters`. |
 | Expert discovery says another operation is running | The auto-poll or a write holds the per-account lock. Try again in a moment. |
@@ -796,11 +796,10 @@ with `device_1`, `device_2` and so on.
 
 Please attach the diagnostics file and the debug log — **with your
 `entityvalue` IDs, email address and device id removed from the log**.
-Look through both files before attaching them: the diagnostics file keeps
-the names you gave your expert slots. The
-device id also sits inside entity ids such as `sensor.<id>_...`, which Home
-Assistant's own log lines name. The diagnostics file already leaves all of
-them out.
+The device id also sits inside entity ids such as `sensor.<id>_...`, which
+Home Assistant's own log lines name. The diagnostics file already leaves all
+of them out, but keeps the names you gave your expert slots: look through
+both files before attaching them.
 
 ---
 
