@@ -85,9 +85,9 @@ mode.
 
 **Room setpoints.** The reduced, normal and comfort temperature of a heating
 circuit share one range, and the portal keeps them in that order. A value
-that would reach or cross its neighbour is refused. Such a write reads the
-other two from the portal first and takes a few seconds; if they cannot be
-read, it fails. An automation or scene that moves several of them has to
+that would reach or cross its neighbour is refused. Such a write first reads
+the circuit's other room setpoints that the portal reports and takes a few
+seconds; if they cannot be read, it fails. An automation or scene that moves several of them has to
 keep the order at every step: upwards the higher one first, downwards the
 lower one.
 
@@ -129,7 +129,8 @@ MO 00:00-06:00 Komfort, 06:00-10:10 Normal, 10:10-13:30 Absenk,
 The level names are the portal's own words, not a table in this repository, so
 they follow your portal's language. Attributes carry the full detail:
 `Schedule` (per day), `CircuitTimesDay` and `PossibleValues` (as the device
-reports them) and `Raw_JSON`.
+reports them) and `Raw_JSON`. A week too long for Home Assistant's limit of
+255 characters shows as `Programmed`; `Schedule` still has every window.
 
 These are **read-only**. Change a programme in the WEM Portal app; the
 integration re-reads it about once an hour.
@@ -137,17 +138,27 @@ integration re-reads it about once an hour.
 ### Energy statistics
 
 Each statistics group - consumption, heat output - is an energy sensor
-holding the current day's total (state class `total`, starting again at
-midnight), ready for the Energy Dashboard. They are read once an hour, or as often
-as `statistics_interval` says; each read is several requests per device.
-A small drop of the day's value is not shown: the sensor keeps the higher
-value. If the heating system's counter drops below 90 % of the value shown
-and the next read at least half an hour later still finds it there, a new
-count starts from the time the drop was first seen (a counter reset, for
-example after a power cut); only then does the shown value go down. At
-the day change, the old day's final value is published before the new
-day's, so the last part of the day is not lost; the Energy Dashboard shows
-it early in the new day, at the first read that sees the new day.
+for the current day (state class `total`, starting again at midnight), ready
+for the Energy Dashboard. Its state is the day's count; after a counter
+reset it counts again from the reset, while the Energy Dashboard keeps the
+energy from before. They are read once an hour, or as often as
+`statistics_interval` says (1.17.0b1 or later); each read is several
+requests per device.
+
+From 1.17.0b2 on:
+
+- A small drop of the day's value is not shown: the sensor keeps the higher
+  value.
+- If the heating system's counter drops below 90 % of the value shown and
+  the next read at least half an hour later still finds it there, a new
+  count starts from the time the drop was first seen (a counter reset, for
+  example after a power cut); only then does the shown value go down. A drop
+  that is gone by that read changes nothing.
+- At the day change, the old day's final value is published before the new
+  day's, when the portal still reports it higher than the value shown. The
+  last part of the day is then not lost; the Energy Dashboard shows it early
+  in the new day, at the first read that sees the new day. After a restart
+  this works only if the sensor was available before it.
 
 ---
 
@@ -239,10 +250,12 @@ account.
 | `both` | Both | You want the union. Costs both request budgets. |
 
 > **One device per account on the web path.** The scraper reads a single expert
-> page and the portal decides which device that page shows, so with more than
-> one device on the account its sensors are filed under the first device the
-> mobile API reported — which need not be the one the page showed. The
-> integration says so in the log once, and `api` mode covers every device
+> page and the portal decides which device that page shows. Which device its
+> sensors are filed under is decided once, at the first scrape, and kept:
+> the first device the mobile API reported, if one is known then - which need
+> not be the one the page showed - and otherwise a placeholder device, which
+> stays even after a later switch to `both`. A warning is logged once if
+> several devices are known at that point. `api` mode covers every device
 > correctly. Resolving it means driving the portal's device selector, which
 > needs a multi-device account to develop against; upstream issue #43 has been
 > open for that reason since 2022.
@@ -271,27 +284,30 @@ The integration is built around that:
   pause is active, and say so — deleting and re-adding the integration to "fix"
   a block is the one thing that reliably prolongs it.
 - Repeated failures back off progressively instead of retrying at full speed.
-- A web scrape waits until the portal has fetched the device's current values:
-  it asks every 2 seconds until the portal says they are there, at most six
+- A web scrape waits until the portal has fetched the device's current values
+  (1.17.0b1 or later): it asks every 2 seconds until the portal says they are there, at most six
   times (four on a tested installation). With the two requests for the page
   itself, a scrape is up to eight requests, ten with a fresh login, and a
   few more when a kept session has run out and the scrape logs in again.
 - Parameter lists are discovered once and re-read daily, not every cycle.
 - Weekly programmes refresh hourly, statistics hourly unless
-  `statistics_interval` says otherwise. After a start both
-  follow within a few minutes rather than holding up Home Assistant's start;
+  `statistics_interval` says otherwise. Statistics are fetched with the API
+  reads, so never more often than `api_scan_interval`. After a start both
+  are fetched soon, rather than holding up Home Assistant's start;
   until then a programme sensor shows only its programmed windows, without
   level names.
 
 A single failed cycle does not take the entities with it. The portal answers a
 poll with an error now and then and the next one succeeds; at a 30-minute
 interval, going unavailable for that would cost half an hour of every graph.
-The second consecutive failure does show as unavailable. A device that stops
-answering while others still respond is handled separately: its parameter
-readings are shown as unknown after half an hour, or after two API intervals
-if those are longer, so nothing old is presented as current and a single
-missed cycle is still survivable at any interval. Its status sensors stay,
-since they say why.
+The second consecutive failure does show as unavailable. Single devices
+and the web half of `both` mode are handled separately:
+
+| Situation | What you see |
+|---|---|
+| The portal reports a device as `offline` or `wrong_secret` | Its entities are unavailable at once, except its three status sensors, which say why. |
+| A device still counts as reachable but stops sending its readings | Its readings show as unknown after half an hour, or after two API intervals if those are longer, so nothing old is presented as current. |
+| `both` mode: the web scrape fails while the API works | After three failed scrapes in a row the web-only sensors show as unknown; the entry stays available. |
 
 **What this means for your settings:** the intervals below are floors, not
 recommendations. Halving an interval doubles the requests. If you run several
@@ -307,13 +323,14 @@ connection, they share the same budget.
 
 ### Polling
 
-The intervals are entered in seconds, and held to one week at most.
+The intervals are entered in seconds and held to between 60 s and one week.
+The table shows the defaults.
 
 | Option | Default | Notes |
 |---|---|---|
-| `scan_interval` | 30 min | Web scraping. Below 15 min is not recommended; under 60 s is clamped to 60 s. |
-| `api_scan_interval` | 5 min | Mobile API. Should not go below 3 min; under 60 s is clamped to 60 s. |
-| `statistics_interval` | 1 h | Energy statistics, read with the API polling (`api` and `both` modes). Each read is several requests per device; under 60 s is clamped to 60 s. |
+| `scan_interval` | 30 min | Web scraping. Below 15 min is not recommended. |
+| `api_scan_interval` | 5 min | Mobile API. Should not go below 3 min. |
+| `statistics_interval` | 1 h | Energy statistics (1.17.0b1 or later), read with the API polling (`api` and `both` modes), so never more often than `api_scan_interval`. Each read is several requests per device. |
 | `language` | `en` | `en` or `de`. |
 | `mode` | `api` | Re-validated against the portal when changed. |
 
@@ -375,7 +392,10 @@ Setting a date entity on its own works too: it writes both dates in one
 request, keeping the other unchanged. Both ways read the result back. When
 the portal accepted the request but kept another day, the call fails with
 a message naming the day it kept, so an automation does not go on as if the
-holiday were set.
+holiday were set. When the result cannot be read back, the call still
+succeeds: a warning is logged and the written dates show as unknown until
+the next update. An automation that depends on the holiday should check
+the dates.
 
 ### `wemportal.set_expert_parameter`
 
@@ -415,7 +435,7 @@ triggers:
     entity_id: sensor.your_heat_pump_has_errors
     to: "yes"
 actions:
-  - action: notify.notify
+  - action: notify.notify # replace with your own notify action
     data:
       title: Heat pump
       message: "{{ states('sensor.your_heat_pump_error_messages') }}"
@@ -522,10 +542,11 @@ accept a typed-in value as well as a picked one.
    `WwpsParameterDetails.aspx` followed by `entityvalue=<long hex string>` —
    for example `entityvalue=3A7F91C2E0B48D5619F2A0C7B4E83D105C2A`. **That is an
    illustrative example, not a real ID; yours will be different.**
-4. Copy the hex string after `entityvalue=`.
+4. Copy only the hex string after `entityvalue=`, up to the next `&` or the
+   end (at least 16 characters).
 
-Alternatively, open the parameter's edit dialog and copy `entityvalue=...`
-straight from the request URL in the developer tools **Network** tab.
+Alternatively, open the parameter's edit dialog and copy the same hex string
+from the request URL in the developer tools **Network** tab.
 
 ### Step 2: enable it
 
@@ -566,6 +587,9 @@ Two attributes come with each entity, both read from the same dialog:
 |---|---|
 | `portal_value` | The portal's own wording for the current selection |
 | `factory_default` | The value the parameter left the factory with |
+
+Both appear once the parameter has been read or written since the start,
+`factory_default` only where the portal states one.
 
 After a Home Assistant restart the entity restores its last **value**, but not
 its range: bounds and step return to the permissive placeholders — the field
@@ -646,10 +670,11 @@ whoever asked for the write hears about it.
 
 To have the entities reflect the portal's current values without a write,
 enable **`Poll expert parameters periodically`** and set an interval in minutes
-(default 60, **minimum 15**). All configured parameters are read in one shared
-session, with a small random jitter so the timing is less regular. A
+(default 60, **minimum 15**). Every enabled expert number that is due is read
+in one shared session, with a small random jitter so the timing is less regular. A
 parameter that has been reported as failing to read is asked only once a
-day until it answers again; a write that works brings it back at once.
+day until it answers again; a write that works brings it back at once. A
+cycle is skipped while a write or a discovery is running.
 
 > **Warning:** each read is a full Fachmann navigation. Polling too frequently
 > can trigger a temporary 403 block, which pauses the expert feature until it
@@ -740,7 +765,7 @@ Portal, click the three dots on the card, choose `Enable debug logging`.
 | Setup says the portal is refusing this network | The IP is rate-limited. Waiting is the only fix; retrying prolongs it. |
 | A sensor shows *unknown* for a cycle | The portal answered without that parameter. Deliberate: a stale reading is not shown as current. |
 | Web-only sensors go *unknown* together | Three scrapes in a row failed. They come back on the next successful one. |
-| A setpoint shows 0 while the heat pump is idle | The portal shows `--` there: no setpoint without demand. Read as 0, like a pump's `Aus`; a counter showing `--` stays *unknown*, since Home Assistant would take a 0 as a reset. |
+| A setpoint shows 0 while the heat pump is idle | The portal shows `--` there: no setpoint without demand. Read as 0, like a pump's `Aus`; a counter showing `--` stays *unknown*, since Home Assistant would take a 0 as a reset; an energy statistics sensor keeps its last value. |
 | Asked to re-authenticate although the password is right | In `web` mode, repeatedly receiving the login form again can trigger re-authentication, even if the portal caused the problem; in `both` mode, web login failures alone do not trigger it. The mobile API treats HTTP 400 and HTTP 200 with an unsuccessful JSON `Status` as credential failures unless the response message announces maintenance; HTTP 403, server errors, and network failures do not count. |
 | A new parameter does not appear | Parameter lists are cached for 24 hours. Use `Search the portal for new API parameters`. |
 | Expert discovery says another operation is running | The auto-poll or a write holds the per-account lock. Try again in a moment. |
@@ -770,7 +795,9 @@ with `device_1`, `device_2` and so on.
 ### Reporting a problem
 
 Please attach the diagnostics file and the debug log — **with your
-`entityvalue` IDs, email address and device id removed from the log**. The
+`entityvalue` IDs, email address and device id removed from the log**.
+Look through both files before attaching them: the diagnostics file keeps
+the names you gave your expert slots. The
 device id also sits inside entity ids such as `sensor.<id>_...`, which Home
 Assistant's own log lines name. The diagnostics file already leaves all of
 them out.
