@@ -716,9 +716,9 @@ every model.
 - **Holiday dates are only kept as a pair** - see
   [`set_holiday`](#wemportalset_holiday).
 - **Weekly programmes are read-only.**
-- **Web-mode entities are keyed by the portal's labels.** Changing the language
-  of your portal account, or the portal rewording a row, creates new entities;
-  the old ones keep their history.
+- **Web rows (`web` and `both` mode) are keyed by the portal's labels.**
+  Changing the language of your portal account, or the portal rewording a row,
+  creates new entities; the old ones keep their history.
 - **Entity names follow the `language` option, not Home Assistant's.** They
   are built at runtime from what the portal reports, in English or German;
   Home Assistant's own language setting does not translate them. With `en`,
@@ -782,9 +782,9 @@ them out.
 1. `Settings > Devices & Services`, WEM Portal, the three dots on the entry,
    **Delete**. This removes the entry with its devices and entities, and also
    what the integration kept for it on disk: the cached module list, the stored
-   web device id, and its repair issues. Nothing it stored is left behind in
-   Home Assistant, and nothing is changed in the WEM Portal. An open
-   expert-write notification stays until you dismiss it.
+   web device id, the energy statistics' day cycles, and its repair issues.
+   Nothing is changed in the WEM Portal. An open expert-write notification
+   stays until you dismiss it.
 2. If it was installed through HACS, remove it there as well, then restart
    Home Assistant.
 
