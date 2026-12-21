@@ -7426,5 +7426,19 @@
     "old": "        self._attr_native_value = self._value_of_the_closing(row.closing, row.unit)\n",
     "new": "        self._attr_native_value = row.closing.value\n",
     "tests": "whole_final_value_is_shown_whole"
+  },
+  {
+    "label": "ci: the resolved plugin without Home Assistant's Bluetooth pins",
+    "path": ".github/scripts/resolve_ha_plugin.py",
+    "old": "        spec = f\"{PACKAGE}[{EXTRA}]=={resolve_from_pypi()}\"",
+    "new": "        spec = f\"{PACKAGE}=={resolve_from_pypi()}\"",
+    "tests": "resolved_plugin_keeps_home_assistants_bluetooth_pins"
+  },
+  {
+    "label": "ci: the next-release run without Home Assistant's Bluetooth pins",
+    "path": ".github/workflows/ha-next.yml",
+    "old": "pip install \"pytest-homeassistant[bluetooth]==$HOMEASSISTANT\"",
+    "new": "pip install \"pytest-homeassistant==$HOMEASSISTANT\"",
+    "tests": "every_plugin_install_keeps_home_assistants_bluetooth_pins"
   }
 ]
