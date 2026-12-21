@@ -464,6 +464,29 @@ def test_the_resolved_plugin_keeps_home_assistants_bluetooth_pins(capsys, monkey
     )
 
 
+def test_the_minimum_job_pins_the_habluetooth_of_its_home_assistant():
+    """The old plugin has no `bluetooth` extra but patches the same function,
+    so the job names the version itself: without it the newest habluetooth
+    came in here too."""
+    import yaml
+
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    job = next(
+        job
+        for job in workflow["jobs"].values()
+        if "include" in job.get("strategy", {}).get("matrix", {})
+    )
+    minimum = next(
+        entry
+        for entry in job["strategy"]["matrix"]["include"]
+        if entry.get("check-declared-minimum")
+    )
+    installs = [step["run"] for step in job["steps"] if "pip install" in str(step)]
+
+    assert re.fullmatch(r"habluetooth==[\d.]+", minimum.get("bluetooth-pin", ""))
+    assert any("${{ matrix.bluetooth-pin }}" in install for install in installs)
+
+
 _PLUGIN_INSTALL = re.compile(r"pip install\b.*\bpytest-homeassistant(?!-custom)")
 
 

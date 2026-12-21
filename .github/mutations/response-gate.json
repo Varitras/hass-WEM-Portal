@@ -7440,5 +7440,12 @@
     "old": "pip install \"pytest-homeassistant[bluetooth]==$HOMEASSISTANT\"",
     "new": "pip install \"pytest-homeassistant==$HOMEASSISTANT\"",
     "tests": "every_plugin_install_keeps_home_assistants_bluetooth_pins"
+  },
+  {
+    "label": "ci: the minimum job without its Home Assistant's habluetooth",
+    "path": ".github/workflows/test.yaml",
+    "old": "pip install \"$PLUGIN_SPEC\" ${{ matrix.bluetooth-pin }} pytest-timeout",
+    "new": "pip install \"$PLUGIN_SPEC\" pytest-timeout",
+    "tests": "minimum_job_pins_the_habluetooth_of_its_home_assistant"
   }
 ]
