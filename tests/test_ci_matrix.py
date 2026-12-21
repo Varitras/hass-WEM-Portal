@@ -445,3 +445,58 @@ def test_a_feature_branch_runs_through_its_pull_request_only(workflow):
         f"{workflow.name} runs on every pushed branch: {push}"
     )
     assert "branches-ignore" not in push
+
+
+# --- the test plugin keeps Home Assistant's own Bluetooth pins ---------
+
+
+def test_the_resolved_plugin_keeps_home_assistants_bluetooth_pins(capsys, monkeypatch):
+    """The plugin's autouse Bluetooth fixture patches `habluetooth`, but the
+    version Home Assistant pins comes only with the `bluetooth` extra. Without
+    it pip took the newest habluetooth, and 10.0 dropped what the fixture
+    patches: every test failed at setup."""
+    monkeypatch.setattr(resolve_ha_plugin, "resolve_from_pypi", lambda: "2026.12.3")
+
+    resolve_ha_plugin.main(["resolve_ha_plugin.py", "latest-stable-ha"])
+
+    assert capsys.readouterr().out.strip() == (
+        "PLUGIN_SPEC=pytest-homeassistant[bluetooth]==2026.12.3"
+    )
+
+
+def test_the_minimum_job_pins_the_habluetooth_of_its_home_assistant():
+    """The old plugin has no `bluetooth` extra but patches the same function,
+    so the job names the version itself: without it the newest habluetooth
+    came in here too."""
+    import yaml
+
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    job = next(
+        job
+        for job in workflow["jobs"].values()
+        if "include" in job.get("strategy", {}).get("matrix", {})
+    )
+    minimum = next(
+        entry
+        for entry in job["strategy"]["matrix"]["include"]
+        if entry.get("check-declared-minimum")
+    )
+    installs = [step["run"] for step in job["steps"] if "pip install" in str(step)]
+
+    assert re.fullmatch(r"habluetooth==[\d.]+", minimum.get("bluetooth-pin", ""))
+    assert any("${{ matrix.bluetooth-pin }}" in install for install in installs)
+
+
+_PLUGIN_INSTALL = re.compile(r"pip install\b.*\bpytest-homeassistant(?!-custom)")
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
+def test_every_plugin_install_keeps_home_assistants_bluetooth_pins(workflow):
+    """The same extra wherever a workflow names the plugin itself rather than
+    taking the resolver's answer."""
+    lines = workflow.read_text(encoding="utf-8").splitlines()
+    installs = [line for line in lines if _PLUGIN_INSTALL.search(line)]
+
+    assert all("pytest-homeassistant[bluetooth]" in line for line in installs), (
+        f"{workflow.name} installs the test plugin without its Bluetooth pins"
+    )

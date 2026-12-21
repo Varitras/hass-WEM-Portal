@@ -117,8 +117,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [[ "$HARNESS" == true ]]; then
-            # Named with its version: pip does not pick a beta by itself.
-            pip install "pytest-homeassistant==$HOMEASSISTANT" pytest-timeout -r requirements_runtime.txt
+            # Named with its version: pip does not pick a beta by itself. The
+            # extra brings the habluetooth the plugin's fixtures patch, as
+            # .github/scripts/resolve_ha_plugin.py explains.
+            pip install "pytest-homeassistant[bluetooth]==$HOMEASSISTANT" pytest-timeout -r requirements_runtime.txt
           else
             # The integration's own requirements; tests/test_requirements.py
             # keeps this file equal to the manifest's list.

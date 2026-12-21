@@ -14,9 +14,14 @@ check_current_ha.py then share one answer, and the log says which Home
 Assistant a run tested. A literal requirement (the pinned minimum entry of
 the matrix) is passed through untouched.
 
+The plugin is installed with its `bluetooth` extra: its autouse Bluetooth
+fixture patches `habluetooth`, whose version Home Assistant pins only there.
+Without it pip took the newest habluetooth, and 10.0 dropped what the fixture
+patches - every test failed at setup.
+
 Usage:
     python resolve_ha_plugin.py latest-stable-ha
-        ->  PLUGIN_SPEC=pytest-homeassistant==2026.11.2
+        ->  PLUGIN_SPEC=pytest-homeassistant[bluetooth]==2026.11.2
     python resolve_ha_plugin.py 'pkg==0.13.363'  ->  PLUGIN_SPEC=pkg==0.13.363
 """
 
@@ -30,6 +35,7 @@ import urllib.error
 import urllib.request
 
 PACKAGE = "pytest-homeassistant"
+EXTRA = "bluetooth"
 SENTINEL = "latest-stable-ha"
 
 # 2026.8.0b3 / 2026.8.0rc1 - anything that is not a plain X.Y.Z release.
@@ -142,7 +148,7 @@ def main(argv: list[str]) -> int:
     if requested != SENTINEL:
         spec = requested
     else:
-        spec = f"{PACKAGE}=={resolve_from_pypi()}"
+        spec = f"{PACKAGE}[{EXTRA}]=={resolve_from_pypi()}"
     # Printed as an environment assignment so the workflow can append it to
     # $GITHUB_ENV in one step. Also echoed to the log, since "which Home
     # Assistant did this run actually test?" is the first question when a

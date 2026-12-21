@@ -107,6 +107,10 @@ jobs:
             # Assistant version hacs.json declares as the minimum. Raise both
             # together, never one alone.
             plugin: "pytest-homeassistant-custom-component==0.13.363"
+            # The version this Home Assistant pins for its Bluetooth
+            # integration. The plugin's fixtures patch habluetooth, the
+            # plugin does not pin it, and version 10 dropped what they patch.
+            bluetooth-pin: "habluetooth==6.26.11"
           - name: "current HA"
             python-version: "3.14"
             # Resolved by the step below, not a literal requirement.
@@ -128,7 +132,8 @@ jobs:
           # requirements_test.txt, so nothing else here would bring it - and
           # the timeout that stops a hung run is exactly what must not depend
           # on some other package still happening to pull it in.
-          pip install "$PLUGIN_SPEC" pytest-timeout -r requirements_runtime.txt
+          # The current job has no bluetooth-pin: its plugin's extra brings it.
+          pip install "$PLUGIN_SPEC" ${{ matrix.bluetooth-pin }} pytest-timeout -r requirements_runtime.txt
       - name: Show the Home Assistant version under test
         run: python -c "from homeassistant.const import __version__; print(__version__)"
       - name: The minimum job must run the version hacs.json declares
